@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -17,6 +18,8 @@ from app.schemas import (
     PnLRecordOut,
     ProfileStats,
     PublicUser,
+    ReactionSummary,
+    ReactionToggleRequest,
     UpiIntentResponse,
     UpiStatus,
     UserCardResponse,
@@ -32,7 +35,12 @@ from app.services.follows import (
     unfollow_user,
 )
 from app.services.performance import PnLPoint, compute_stats
-from app.services.reactions import get_reaction_summary
+from app.services.reactions import (
+    VALID_REACTIONS,
+    get_cumulative_reaction_summary,
+    get_reaction_summary,
+    toggle_cumulative_reaction,
+)
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -343,3 +351,74 @@ async def donate_eligible(username: str, db: DbSession) -> DonateEligibility:
         upi_id=user.verified_upi_id,
         resolved_name=user.upi_verified_name or user.display_name,
     )
+
+
+async def _resolve_user(db: DbSession, user_id_or_username: str) -> User:
+    try:
+        uid = uuid.UUID(user_id_or_username)
+        user = await db.scalar(select(User).where(User.user_id == uid))
+        if user and user.is_active:
+            return user
+    except ValueError:
+        pass
+    user = await db.scalar(
+        select(User).where(User.username == user_id_or_username.lower())
+    )
+    if user and user.is_active:
+        return user
+    raise HTTPException(status_code=404, detail="Trader not found")
+
+
+@router.post("/{user_id_or_username}/reactions", response_model=ReactionSummary)
+async def toggle_user_cumulative_reaction(
+    user_id_or_username: str,
+    payload: ReactionToggleRequest,
+    db: DbSession,
+    x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+) -> ReactionSummary:
+    """Toggle a reaction on a trader's cumulative leaderboard standing."""
+    target_user = await _resolve_user(db, user_id_or_username)
+
+    cid = payload.client_id or x_client_id
+    if not cid:
+        raise HTTPException(
+            status_code=400,
+            detail="client_id is required (pass in body or X-Client-Id header)",
+        )
+
+    if payload.reaction_type not in VALID_REACTIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid reaction_type. Allowed: {sorted(VALID_REACTIONS)}",
+        )
+
+    reactions, user_reactions = await toggle_cumulative_reaction(
+        db, target_user.user_id, payload.reaction_type, cid
+    )
+
+    return ReactionSummary(
+        user_id=target_user.user_id,
+        reactions=reactions,
+        user_reactions=user_reactions,
+    )
+
+
+@router.get("/{user_id_or_username}/reactions", response_model=ReactionSummary)
+async def get_user_cumulative_reactions(
+    user_id_or_username: str,
+    db: DbSession,
+    x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+    client_id: str | None = Query(default=None),
+) -> ReactionSummary:
+    """Get reaction counts and visitor's reactions for a trader's cumulative leaderboard standing."""
+    target_user = await _resolve_user(db, user_id_or_username)
+    cid = client_id or x_client_id
+    reactions, user_reactions = await get_cumulative_reaction_summary(
+        db, target_user.user_id, cid
+    )
+    return ReactionSummary(
+        user_id=target_user.user_id,
+        reactions=reactions,
+        user_reactions=user_reactions,
+    )
+

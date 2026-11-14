@@ -47,7 +47,8 @@ export interface TokenPair {
 export type ReactionType = "thumbsup" | "heart" | "wow" | "sad" | "care";
 
 export interface ReactionSummary {
-  record_id: string;
+  record_id?: string | null;
+  user_id?: string | null;
   reactions: Record<string, number>;
   user_reactions: string[];
 }

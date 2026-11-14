@@ -16,7 +16,10 @@ from app.schemas import (
     SentimentResponse,
 )
 from app.services.pnl_sync import calendar_day_for
-from app.services.reactions import get_reactions_for_records
+from app.services.reactions import (
+    get_cumulative_reactions_for_users,
+    get_reactions_for_records,
+)
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
 # Display-only copy for the dashboard ("Total P&L since …"). Not a filter.
@@ -205,7 +208,6 @@ async def leaderboard(
         user_ids = [u.user_id for u, *_ in rows]
         notes_by_user: dict[uuid.UUID, str | None] = {}
         broker_sources_by_user: dict[uuid.UUID, str | None] = {}
-        latest_record_by_user: dict[uuid.UUID, PnLRecord] = {}
         if user_ids:
             records = (
                 await db.scalars(
@@ -215,18 +217,13 @@ async def leaderboard(
                 )
             ).all()
             for r in records:
-                if r.user_id not in latest_record_by_user:
-                    latest_record_by_user[r.user_id] = r
                 if r.user_id not in notes_by_user:
                     notes_by_user[r.user_id] = r.notes
                 if r.user_id not in broker_sources_by_user and r.broker_source:
                     broker_sources_by_user[r.user_id] = r.broker_source
 
-        cum_record_ids = [
-            r.record_id for r in latest_record_by_user.values() if r.record_id
-        ]
-        cum_reactions_map, cum_user_map = await get_reactions_for_records(
-            db, cum_record_ids, x_client_id
+        cum_reactions_map, cum_user_map = await get_cumulative_reactions_for_users(
+            db, user_ids, x_client_id
         )
 
         entries = []
@@ -249,8 +246,6 @@ async def leaderboard(
                 else broker_sources_by_user.get(u.user_id)
             )
             val = round(float(cum_pnl or 0.0), 2)
-            entry_rec = latest_record_by_user.get(u.user_id)
-            entry_rec_id = entry_rec.record_id if entry_rec else None
             entries.append(
                 LeaderboardEntry(
                     rank=offset + index + 1,
@@ -263,9 +258,9 @@ async def leaderboard(
                     record_date=latest_date,
                     created_at=latest_created_at,
                     note=notes_by_user.get(u.user_id),
-                    record_id=entry_rec_id,
-                    reactions=cum_reactions_map.get(entry_rec_id, {}) if entry_rec_id else {},
-                    user_reactions=cum_user_map.get(entry_rec_id, []) if entry_rec_id else [],
+                    record_id=None,
+                    reactions=cum_reactions_map.get(u.user_id, {}),
+                    user_reactions=cum_user_map.get(u.user_id, []),
                 )
             )
 

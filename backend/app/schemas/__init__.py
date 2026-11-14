@@ -355,7 +355,8 @@ class ReactionToggleRequest(BaseModel):
 
 
 class ReactionSummary(BaseModel):
-    record_id: uuid.UUID
+    record_id: uuid.UUID | None = None
+    user_id: uuid.UUID | None = None
     reactions: dict[str, int]
     user_reactions: list[str] = Field(default_factory=list)
 

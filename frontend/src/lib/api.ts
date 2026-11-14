@@ -450,6 +450,23 @@ export const publicApi = {
       `/api/v1/pnl/records/${encodeURIComponent(recordId)}/reactions`,
     ),
 
+  toggleCumulativeReaction: (
+    userId: string,
+    reactionType: string,
+  ): Promise<ReactionSummary> =>
+    apiFetch<ReactionSummary>(
+      `/api/v1/users/${encodeURIComponent(userId)}/reactions`,
+      {
+        method: "POST",
+        body: { reaction_type: reactionType, client_id: getClientId() },
+      },
+    ),
+
+  cumulativeReactions: (userId: string): Promise<ReactionSummary> =>
+    apiFetch<ReactionSummary>(
+      `/api/v1/users/${encodeURIComponent(userId)}/reactions`,
+    ),
+
   batchReactions: async (
     recordIds: string[],
   ): Promise<Record<string, ReactionSummary>> => {

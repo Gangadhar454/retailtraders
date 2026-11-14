@@ -15,7 +15,9 @@ export const EMOJI_MAP: Record<ReactionType, { emoji: string; label: string }> =
 const REACTION_KEYS: ReactionType[] = ["thumbsup", "heart", "wow", "sad", "care"];
 
 interface PostReactionsProps {
-  recordId: string | null | undefined;
+  recordId?: string | null | undefined;
+  userId?: string | null | undefined;
+  targetType?: "record" | "cumulative";
   initialReactions?: Record<string, number> | null;
   initialUserReactions?: string[] | null;
   className?: string;
@@ -24,6 +26,8 @@ interface PostReactionsProps {
 
 export function PostReactions({
   recordId,
+  userId,
+  targetType = "record",
   initialReactions = {},
   initialUserReactions = [],
   className = "",
@@ -36,6 +40,9 @@ export function PostReactions({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const isCumulative = targetType === "cumulative";
+  const targetId = isCumulative ? userId : recordId;
 
   // Sync with prop changes if refreshed from parent
   useEffect(() => {
@@ -62,7 +69,7 @@ export function PostReactions({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [pickerOpen]);
 
-  if (!recordId) {
+  if (!targetId) {
     return null;
   }
 
@@ -97,7 +104,9 @@ export function PostReactions({
 
     try {
       setIsSubmitting(true);
-      const summary = await publicApi.toggleReaction(recordId, type);
+      const summary = isCumulative
+        ? await publicApi.toggleCumulativeReaction(targetId, type)
+        : await publicApi.toggleReaction(targetId, type);
       setReactions(summary.reactions || {});
       setUserReactions(Array.isArray(summary.user_reactions) ? summary.user_reactions : []);
     } catch (err) {
@@ -145,7 +154,7 @@ export function PostReactions({
       {/* Add Reaction Button (+ Emoji) */}
       <button
         type="button"
-        title="React to this post"
+        title={isCumulative ? "React to cumulative standing" : "React to this post"}
         onClick={() => setPickerOpen((prev) => !prev)}
         className="inline-flex items-center justify-center rounded-full border border-line bg-surface/60 px-1.5 py-0.5 text-[11px] text-muted transition-all duration-150 hover:bg-surface-alt hover:text-foreground hover:border-line-strong cursor-pointer"
         aria-label="Add reaction"

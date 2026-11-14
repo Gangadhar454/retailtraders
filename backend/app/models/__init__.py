@@ -344,3 +344,30 @@ class UserFollow(Base):
         Index("ix_user_follows_follower_created", "follower_id", "created_at"),
         Index("ix_user_follows_following_created", "following_id", "created_at"),
     )
+
+
+class LeaderboardReaction(Base):
+    """Emoji reactions on a trader's cumulative standing in the Hall of Pain / Leaderboard.
+    Anonymous visitors can react without logging in using a persistent client_id.
+    """
+
+    __tablename__ = "leaderboard_reactions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    reaction_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+    user: Mapped[User] = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_id", "reaction_type", name="uq_leaderboard_reaction_client"),
+        Index("ix_leaderboard_reactions_user_type", "user_id", "reaction_type"),
+    )

@@ -232,15 +232,25 @@ function LeaderboardRow({
               </span>
             )}
           </div>
-          {entry.record_id && (
+          {mode === "cumulative" ? (
             <div className="mt-2">
               <PostReactions
+                targetType="cumulative"
+                userId={entry.user.user_id}
+                initialReactions={entry.reactions ?? {}}
+                initialUserReactions={entry.user_reactions ?? []}
+              />
+            </div>
+          ) : entry.record_id ? (
+            <div className="mt-2">
+              <PostReactions
+                targetType="record"
                 recordId={entry.record_id}
                 initialReactions={entry.reactions ?? {}}
                 initialUserReactions={entry.user_reactions ?? []}
               />
             </div>
-          )}
+          ) : null}
         </div>
       </div>
 
