@@ -44,7 +44,7 @@ export interface TokenPair {
   expires_in: number;
 }
 
-export type ReactionType = "thumbsup" | "heart" | "wow" | "sad" | "care";
+export type ReactionType = "clap" | "healing";
 
 export interface ReactionSummary {
   record_id?: string | null;

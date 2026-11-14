@@ -56,6 +56,7 @@ def upgrade() -> None:
         "leaderboard_reactions",
         ["user_id", "reaction_type"],
     )
+    op.execute(sa.text("DELETE FROM post_reactions WHERE reaction_type NOT IN ('clap', 'healing')"))
 
 
 def downgrade() -> None:

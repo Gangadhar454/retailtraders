@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import LeaderboardReaction, PostReaction
 
-VALID_REACTIONS: set[str] = {"thumbsup", "heart", "wow", "sad", "care"}
+VALID_REACTIONS: set[str] = {"clap", "healing"}
 
 
 async def get_reactions_for_records(

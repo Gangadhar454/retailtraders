@@ -5,14 +5,11 @@ import { publicApi } from "@/lib/api";
 import type { ReactionType } from "@/lib/types";
 
 export const EMOJI_MAP: Record<ReactionType, { emoji: string; label: string }> = {
-  thumbsup: { emoji: "👍", label: "Thumbs Up" },
-  heart: { emoji: "❤️", label: "Heart" },
-  wow: { emoji: "😮", label: "Wow" },
-  sad: { emoji: "😢", label: "Sad" },
-  care: { emoji: "🥰", label: "Care" },
+  clap: { emoji: "👏", label: "Clap" },
+  healing: { emoji: "❤️‍🩹", label: "Healing Heart" },
 };
 
-const REACTION_KEYS: ReactionType[] = ["thumbsup", "heart", "wow", "sad", "care"];
+const REACTION_KEYS: ReactionType[] = ["clap", "healing"];
 
 interface PostReactionsProps {
   recordId?: string | null | undefined;
