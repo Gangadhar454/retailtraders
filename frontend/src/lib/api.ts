@@ -1,13 +1,20 @@
 import type {
   BrokerOption,
+  ConversationListResponse,
+  ConversationThreadResponse,
   CurrentUser,
+  DashboardSummaryResponse,
+  DirectMessage,
   DonateEligibility,
   FeedResponse,
   FollowListResponse,
   FollowStatusResponse,
   FollowUser,
+  GlobalSearchResponse,
   LeaderboardResponse,
   LinkedBroker,
+  NotificationItem,
+  PostComment,
   PublishHistoryResponse,
   ReactionSummary,
   Sentiment,
@@ -334,10 +341,33 @@ export const publicApi = {
       `/api/v1/leaderboard/sentiment${day ? `?day=${day}` : ""}`,
     ),
 
+  dashboardSummary: (params: {
+    verifiedOnly?: boolean;
+    followingOnly?: boolean;
+    sort?: "recent" | "worst" | "best";
+    feedLimit?: number;
+  } = {}): Promise<DashboardSummaryResponse> => {
+    const query = new URLSearchParams();
+    if (params.verifiedOnly !== undefined) {
+      query.set("verified_only", String(params.verifiedOnly));
+    }
+    if (params.followingOnly) {
+      query.set("following_only", "true");
+    }
+    if (params.sort) query.set("sort", params.sort);
+    if (params.feedLimit) query.set("feed_limit", String(params.feedLimit));
+    const suffix = query.toString();
+    return apiFetch<DashboardSummaryResponse>(
+      `/api/v1/leaderboard/dashboard-summary${suffix ? `?${suffix}` : ""}`,
+      { auth: Boolean(params.followingOnly && getAccessToken()) },
+    );
+  },
+
   leaderboard: (params: {
     day?: string;
     scope?: "today" | "cumulative" | "all_time";
     verifiedOnly?: boolean;
+    followingOnly?: boolean;
     sort?: "recent" | "worst" | "best";
     limit?: number;
     offset?: number;
@@ -348,12 +378,16 @@ export const publicApi = {
     if (params.verifiedOnly !== undefined) {
       query.set("verified_only", String(params.verifiedOnly));
     }
+    if (params.followingOnly) {
+      query.set("following_only", "true");
+    }
     if (params.sort) query.set("sort", params.sort);
     if (params.limit) query.set("limit", String(params.limit));
     if (params.offset !== undefined) query.set("offset", String(params.offset));
     const suffix = query.toString();
     return apiFetch<LeaderboardResponse>(
       `/api/v1/leaderboard/${suffix ? `?${suffix}` : ""}`,
+      { auth: Boolean(params.followingOnly && getAccessToken()) },
     );
   },
 
@@ -740,5 +774,80 @@ export const adminApi = {
       body: { confirm },
       headers: { Authorization: `Bearer ${token}` },
     }),
+};
+
+// ---------------------------------------------------------------------------
+// Direct Messages & Social
+// ---------------------------------------------------------------------------
+export const messagesApi = {
+  conversations: (limit = 30): Promise<ConversationListResponse> =>
+    apiFetch<ConversationListResponse>(
+      `/api/v1/messages/conversations?limit=${limit}`,
+      { auth: true },
+    ),
+
+  unreadCount: (): Promise<{ unread_count: number }> =>
+    apiFetch<{ unread_count: number }>("/api/v1/messages/unread-count", {
+      auth: true,
+    }),
+
+  threadWith: (username: string, limit = 60): Promise<ConversationThreadResponse> =>
+    apiFetch<ConversationThreadResponse>(
+      `/api/v1/messages/with/${encodeURIComponent(username)}?limit=${limit}`,
+      { auth: true },
+    ),
+
+  sendTo: (username: string, body: string): Promise<DirectMessage> =>
+    apiFetch<DirectMessage>(
+      `/api/v1/messages/with/${encodeURIComponent(username)}`,
+      { method: "POST", body: { body }, auth: true },
+    ),
+};
+
+export const socialApi = {
+  search: (q: string, limit = 5): Promise<GlobalSearchResponse> =>
+    apiFetch<GlobalSearchResponse>(
+      `/api/v1/search?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
+
+  notifications: (
+    limit = 15,
+  ): Promise<{ items: NotificationItem[]; unread_count: number }> =>
+    apiFetch<{ items: NotificationItem[]; unread_count: number }>(
+      `/api/v1/notifications?limit=${limit}`,
+      { auth: true },
+    ),
+
+  markAllNotificationsRead: (): Promise<{ ok: boolean }> =>
+    apiFetch<{ ok: boolean }>("/api/v1/notifications/read-all", {
+      method: "POST",
+      auth: true,
+    }),
+
+  comments: (recordId: string): Promise<PostComment[]> =>
+    apiFetch<PostComment[]>(
+      `/api/v1/pnl/${encodeURIComponent(recordId)}/comments`,
+    ),
+
+  addComment: (recordId: string, body: string): Promise<PostComment> =>
+    apiFetch<PostComment>(
+      `/api/v1/pnl/${encodeURIComponent(recordId)}/comments`,
+      { method: "POST", body: { body }, auth: true },
+    ),
+
+  heartbeat: (): Promise<{ ok: boolean }> =>
+    apiFetch<{ ok: boolean }>("/api/v1/presence/heartbeat", {
+      method: "POST",
+      auth: true,
+    }),
+
+  presence: (
+    username: string,
+  ): Promise<{
+    username: string;
+    is_online: boolean;
+    last_seen_at: string | null;
+  }> =>
+    apiFetch(`/api/v1/presence/${encodeURIComponent(username)}`),
 };
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import decode_token
 from app.models import User
+from app.services.presence import mark_online
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -47,6 +48,7 @@ async def get_current_user(
     user = await db.get(User, user_id)
     if user is None or not user.is_active:
         raise CREDENTIALS_ERROR
+    await mark_online(user.user_id)
     return user
 
 

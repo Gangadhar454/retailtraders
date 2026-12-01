@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { authApi, getAccessToken, getAdminToken } from "@/lib/api";
+import { authApi, getAccessToken, getAdminToken, socialApi } from "@/lib/api";
 import type { CurrentUser } from "@/lib/types";
 
 interface AuthContextValue {
@@ -137,6 +137,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [user, loading, login, loginWithGoogle, register, logout, refresh],
   );
+
+  // Keep user online in Redis presence cache while tab is open
+  useEffect(() => {
+    if (!user) return;
+    const beat = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      void socialApi.heartbeat().catch(() => {});
+    };
+    beat();
+    const interval = setInterval(beat, 30_000);
+    return () => clearInterval(interval);
+  }, [user]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

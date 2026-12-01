@@ -1,13 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { HallOfPain, type LeaderboardFilter, type LeaderboardSort } from "@/components/HallOfPain";
+import {
+  HallOfPain,
+  type LeaderboardFilter,
+  type LeaderboardSort,
+} from "@/components/HallOfPain";
 import { publicApi } from "@/lib/api";
 import { usePolling } from "@/lib/hooks";
 import type { LeaderboardEntry, LeaderboardResponse } from "@/lib/types";
 
 const LEADERBOARD_PAGE_SIZE = 50;
+
+type LeaderboardScope = "today" | "cumulative";
 
 interface LeaderboardPages {
   queryKey: string;
@@ -16,10 +23,35 @@ interface LeaderboardPages {
   error: string | null;
 }
 
-export default function LeaderboardPage() {
-  const [filter, setFilter] = useState<LeaderboardFilter>("all");
-  const [sort, setSort] = useState<LeaderboardSort>("recent");
-  const queryKey = `cumulative:${filter}:${sort}`;
+function LeaderboardContent() {
+  const searchParams = useSearchParams();
+  const paramScope = searchParams.get("scope");
+  const paramVerified = searchParams.get("verified");
+  const paramSort = searchParams.get("sort");
+
+  const initialScope: LeaderboardScope =
+    paramScope === "all_time" || paramScope === "cumulative" || paramScope === "overall"
+      ? "cumulative"
+      : "today";
+
+  const initialFilter: LeaderboardFilter =
+    paramVerified === "true"
+      ? "verified"
+      : paramVerified === "false"
+        ? "unverified"
+        : paramVerified === "following"
+          ? "following"
+          : "all";
+
+  const initialSort: LeaderboardSort =
+    paramSort === "recent" || paramSort === "worst" || paramSort === "best"
+      ? paramSort
+      : "best";
+
+  const [scope, setScope] = useState<LeaderboardScope>(initialScope);
+  const [filter, setFilter] = useState<LeaderboardFilter>(initialFilter);
+  const [sort, setSort] = useState<LeaderboardSort>(initialSort);
+  const queryKey = `${scope}:${filter}:${sort}`;
   const queryKeyRef = useRef(queryKey);
   const loadMoreRequestRef = useRef(0);
   const loadingMoreKeyRef = useRef<string | null>(null);
@@ -35,19 +67,23 @@ export default function LeaderboardPage() {
     queryKeyRef.current = queryKey;
     loadMoreRequestRef.current += 1;
     loadingMoreKeyRef.current = null;
-    setPages({ queryKey, entries: [], fetchedCount: 0, error: null });
   }, [queryKey]);
 
   const loadLeaderboard = useCallback(
     () =>
       publicApi.leaderboard({
-        scope: "cumulative",
+        scope,
         verifiedOnly:
-          filter === "all" ? undefined : filter === "verified",
+          filter === "verified"
+            ? true
+            : filter === "unverified"
+              ? false
+              : undefined,
+        followingOnly: filter === "following" ? true : undefined,
         sort,
         limit: LEADERBOARD_PAGE_SIZE,
       }),
-    [filter, sort],
+    [scope, filter, sort],
   );
 
   const board = usePolling<LeaderboardResponse>(
@@ -88,8 +124,14 @@ export default function LeaderboardPage() {
     );
     try {
       const result = await publicApi.leaderboard({
-        scope: "cumulative",
-        verifiedOnly: filter === "all" ? undefined : filter === "verified",
+        scope,
+        verifiedOnly:
+          filter === "verified"
+            ? true
+            : filter === "unverified"
+              ? false
+              : undefined,
+        followingOnly: filter === "following" ? true : undefined,
         sort,
         limit: LEADERBOARD_PAGE_SIZE,
         offset,
@@ -143,6 +185,7 @@ export default function LeaderboardPage() {
     filter,
     firstPage.length,
     queryKey,
+    scope,
     sort,
   ]);
 
@@ -160,21 +203,64 @@ export default function LeaderboardPage() {
     firstPage.length + additionalCount < board.data.total;
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
-      <header className="mb-6">
-        <p className="eyebrow">Leaderboard</p>
-        <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
-          The Hall of Pain
-        </h1>
-        <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-          Ranked by each trader&apos;s cumulative lifetime P&amp;L across all published sessions.
-          Broker-verified figures carry a blue Verified badge — self-reported claims are marked
-          so you always know which is which.
-        </p>
+    <div className="mx-auto max-w-[1600px] px-4 py-7 sm:px-6">
+      <header className="mb-6 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow">Leaderboard</p>
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            {scope === "today" ? "Today's Top Traders" : "Overall Top Traders"}
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-ink-soft">
+            {scope === "today"
+              ? "Ranked by today's session P&L. Broker-verified figures carry a blue Verified badge."
+              : "Ranked by each trader's cumulative lifetime P&L across all published sessions."}
+          </p>
+        </div>
+
+        {/* Two Big Scope Toggle Buttons */}
+        <div
+          role="tablist"
+          aria-label="Leaderboard timeframe"
+          className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === "today"}
+            onClick={() => setScope("today")}
+            className={`flex items-center justify-center gap-2.5 rounded-xl px-6 py-3.5 text-[14px] font-bold transition-all cursor-pointer select-none ${
+              scope === "today"
+                ? "bg-brand text-white shadow-md shadow-blue-950/20"
+                : "border border-line bg-surface text-ink-soft hover:border-brand/40 hover:text-foreground"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4.5 w-4.5">
+              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+            </svg>
+            Today&apos;s
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scope === "cumulative"}
+            onClick={() => setScope("cumulative")}
+            className={`flex items-center justify-center gap-2.5 rounded-xl px-6 py-3.5 text-[14px] font-bold transition-all cursor-pointer select-none ${
+              scope === "cumulative"
+                ? "bg-brand text-white shadow-md shadow-blue-950/20"
+                : "border border-line bg-surface text-ink-soft hover:border-brand/40 hover:text-foreground"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4.5 w-4.5">
+              <path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z" />
+            </svg>
+            Overall
+          </button>
+        </div>
       </header>
 
       <HallOfPain
-        mode="cumulative"
+        mode={scope === "today" ? "today" : "cumulative"}
         entries={entries}
         loading={board.loading}
         filter={filter}
@@ -190,5 +276,19 @@ export default function LeaderboardPage() {
         onLoadMore={loadMore}
       />
     </div>
+  );
+}
+
+export default function LeaderboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-[1600px] px-4 py-10 text-center text-[13px] text-muted">
+          Loading leaderboard...
+        </div>
+      }
+    >
+      <LeaderboardContent />
+    </Suspense>
   );
 }

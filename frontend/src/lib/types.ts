@@ -71,6 +71,7 @@ export interface PnLRecord {
   created_at: string;
   reactions?: Record<string, number>;
   user_reactions?: string[];
+  comments_count?: number;
 }
 
 export interface PublishItem {
@@ -133,6 +134,10 @@ export interface Sentiment {
   average_pnl: number;
   biggest_loss: number;
   biggest_gain: number;
+  total_users_count?: number;
+  joined_today_count?: number;
+  pnl_delta_pct?: number | null;
+  verified_delta_pct?: number | null;
   updated_at: string;
 }
 
@@ -150,12 +155,20 @@ export interface LeaderboardEntry {
   record_id?: string | null;
   reactions?: Record<string, number>;
   user_reactions?: string[];
+  comments_count?: number;
 }
 
 export interface LeaderboardResponse {
   entries: LeaderboardEntry[];
   total: number;
   scope: string;
+}
+
+export interface DashboardSummaryResponse {
+  sentiment: Sentiment;
+  all_time_top5: LeaderboardEntry[];
+  today_top5: LeaderboardEntry[];
+  feed: LeaderboardResponse;
 }
 
 export interface UpiStatus {
@@ -276,4 +289,67 @@ export interface DonateEligibility {
   upi_id: string | null;
   resolved_name: string | null;
   reason: string | null;
+}
+
+export interface DirectMessage {
+  message_id: string;
+  conversation_id: string;
+  sender_id: string;
+  recipient_id: string;
+  body: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface ConversationPreview {
+  conversation_id: string;
+  peer: PublicUser;
+  last_message: string | null;
+  last_message_at: string;
+  unread_count: number;
+  is_online?: boolean;
+  last_seen_at?: string | null;
+}
+
+export interface ConversationListResponse {
+  conversations: ConversationPreview[];
+  total_unread: number;
+}
+
+export interface ConversationThreadResponse {
+  conversation_id: string;
+  peer: PublicUser;
+  is_online?: boolean;
+  last_seen_at?: string | null;
+  messages: DirectMessage[];
+}
+
+export interface PostComment {
+  comment_id: string;
+  record_id: string;
+  user: PublicUser;
+  body: string;
+  created_at: string;
+}
+
+export interface NotificationItem {
+  notification_id: string;
+  type: string;
+  title: string;
+  body: string;
+  href: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface GlobalSearchResponse {
+  traders: PublicUser[];
+  posts: {
+    record_id: string;
+    username: string;
+    display_name: string;
+    net_pnl: number;
+    notes: string | null;
+    date: string;
+  }[];
 }

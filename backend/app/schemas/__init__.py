@@ -218,6 +218,7 @@ class PnLRecordOut(ORMModel):
     created_at: UtcDateTime
     reactions: dict[str, int] = Field(default_factory=dict)
     user_reactions: list[str] = Field(default_factory=list)
+    comments_count: int = 0
 
 
 class PublishItemOut(BaseModel):
@@ -330,6 +331,10 @@ class SentimentResponse(BaseModel):
     average_pnl: float
     biggest_loss: float
     biggest_gain: float
+    total_users_count: int = 0
+    joined_today_count: int = 0
+    pnl_delta_pct: float | None = None
+    verified_delta_pct: float | None = None
     updated_at: UtcDateTime
 
 
@@ -347,6 +352,7 @@ class LeaderboardEntry(BaseModel):
     record_id: uuid.UUID | None = None
     reactions: dict[str, int] = Field(default_factory=dict)
     user_reactions: list[str] = Field(default_factory=list)
+    comments_count: int = 0
 
 
 class ReactionToggleRequest(BaseModel):
@@ -374,6 +380,13 @@ class LeaderboardResponse(BaseModel):
     entries: list[LeaderboardEntry]
     total: int
     scope: str
+
+
+class DashboardSummaryResponse(BaseModel):
+    sentiment: SentimentResponse
+    all_time_top5: list[LeaderboardEntry]
+    today_top5: list[LeaderboardEntry]
+    feed: LeaderboardResponse
 
 
 # --------------------------------------------------------------------------
@@ -516,3 +529,85 @@ class AdminUserOut(BaseModel):
 
 class UserBlockManualRequest(BaseModel):
     blocked: bool
+
+
+# --------------------------------------------------------------------------
+# Direct Messaging, Comments, Notifications & Search
+# --------------------------------------------------------------------------
+class DirectMessageOut(BaseModel):
+    message_id: uuid.UUID
+    conversation_id: uuid.UUID
+    sender_id: uuid.UUID
+    recipient_id: uuid.UUID
+    body: str
+    is_read: bool
+    created_at: UtcDateTime
+
+
+class DirectMessageCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class ConversationPreviewOut(BaseModel):
+    conversation_id: uuid.UUID
+    peer: PublicUser
+    last_message: str | None = None
+    last_message_at: UtcDateTime
+    unread_count: int = 0
+    is_online: bool = False
+    last_seen_at: UtcDateTime | None = None
+
+
+class ConversationListResponse(BaseModel):
+    conversations: list[ConversationPreviewOut]
+    total_unread: int = 0
+
+
+class ConversationThreadResponse(BaseModel):
+    conversation_id: uuid.UUID
+    peer: PublicUser
+    is_online: bool = False
+    last_seen_at: UtcDateTime | None = None
+    messages: list[DirectMessageOut]
+
+
+class PostCommentOut(BaseModel):
+    comment_id: uuid.UUID
+    record_id: uuid.UUID
+    user: PublicUser
+    body: str
+    created_at: UtcDateTime
+
+
+class PostCommentCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=500)
+
+
+class NotificationOut(BaseModel):
+    notification_id: uuid.UUID
+    type: str
+    title: str
+    body: str
+    href: str | None = None
+    is_read: bool
+    created_at: UtcDateTime
+
+
+class NotificationListResponse(BaseModel):
+    items: list[NotificationOut]
+    unread_count: int = 0
+
+
+class SearchPostResult(BaseModel):
+    record_id: uuid.UUID
+    username: str
+    display_name: str
+    net_pnl: float
+    notes: str | None = None
+    date: date_type
+
+
+class GlobalSearchResponse(BaseModel):
+    traders: list[PublicUser]
+    posts: list[SearchPostResult]
+

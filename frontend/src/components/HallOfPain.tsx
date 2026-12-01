@@ -13,7 +13,7 @@ import { avatarInk, avatarTint, formatDate, formatPostDateTime, initials, pnlTon
 import { publicApi } from "@/lib/api";
 import type { DonateEligibility, LeaderboardEntry } from "@/lib/types";
 
-export type LeaderboardFilter = "all" | "verified" | "unverified";
+export type LeaderboardFilter = "all" | "verified" | "unverified" | "following";
 export type LeaderboardSort = "recent" | "worst" | "best";
 
 interface HallOfPainProps {
@@ -38,6 +38,7 @@ const FILTERS: { key: LeaderboardFilter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "verified", label: "Verified" },
   { key: "unverified", label: "Unverified" },
+  { key: "following", label: "Following" },
 ];
 
 const SORTS: { key: LeaderboardSort; label: string }[] = [

@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     debug: bool = True
     api_prefix: str = "/api/v1"
 
+    # --- Redis Cache / Presence -------------------------------------------
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    presence_ttl_seconds: int = 90
+
     # --- Database ---------------------------------------------------------
     database_url: str = Field(
         default="postgresql+asyncpg://postgres:postgres@localhost:5432/netpnl"

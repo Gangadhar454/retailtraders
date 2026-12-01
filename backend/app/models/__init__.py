@@ -371,3 +371,111 @@ class LeaderboardReaction(Base):
         UniqueConstraint("user_id", "client_id", "reaction_type", name="uq_leaderboard_reaction_client"),
         Index("ix_leaderboard_reactions_user_type", "user_id", "reaction_type"),
     )
+
+
+class Conversation(Base):
+    """Direct-message conversation between two traders (user1_id < user2_id)."""
+
+    __tablename__ = "conversations"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user1_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    user2_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    last_message_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+    user1: Mapped[User] = relationship("User", foreign_keys=[user1_id])
+    user2: Mapped[User] = relationship("User", foreign_keys=[user2_id])
+    messages: Mapped[list[DirectMessage]] = relationship(
+        "DirectMessage", back_populates="conversation", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user1_id", "user2_id", name="uq_conversation_pair"),
+    )
+
+
+class DirectMessage(Base):
+    """Individual direct message inside a conversation."""
+
+    __tablename__ = "direct_messages"
+
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("conversations.conversation_id", ondelete="CASCADE"),
+        index=True,
+    )
+    sender_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    recipient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    body: Mapped[str] = mapped_column(String(1000))
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    conversation: Mapped[Conversation] = relationship("Conversation", back_populates="messages")
+    sender: Mapped[User] = relationship("User", foreign_keys=[sender_id])
+    recipient: Mapped[User] = relationship("User", foreign_keys=[recipient_id])
+
+
+class PostComment(Base):
+    """User comments on a published PnLRecord in the community feed."""
+
+    __tablename__ = "post_comments"
+
+    comment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    record_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("pnl_records.record_id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    body: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    pnl_record: Mapped[PnLRecord] = relationship("PnLRecord")
+    user: Mapped[User] = relationship("User")
+
+
+class Notification(Base):
+    """In-app notifications for messages, comments, and follows."""
+
+    __tablename__ = "notifications"
+
+    notification_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    type: Mapped[str] = mapped_column(String(32), default="info")
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(String(280))
+    href: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    user: Mapped[User] = relationship("User")

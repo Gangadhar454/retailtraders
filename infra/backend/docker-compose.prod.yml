@@ -1,6 +1,17 @@
 name: netpnl-backend
 
 services:
+  # Redis presence & dashboard cache container.
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   # One-shot migration runner against Oracle MySQL Database Service.
   migrate:
     build:
@@ -19,9 +30,13 @@ services:
     restart: always
     env_file:
       - .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
     ports:
       - "8000:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 

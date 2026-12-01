@@ -1,20 +1,37 @@
 from __future__ import annotations
 
+import time
 import uuid
-from datetime import datetime, date, timezone
+from datetime import datetime, date, time as dt_time, timedelta, timezone
 
 from fastapi import APIRouter, Header, Query
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import DbSession
-from app.models import LinkedBroker, PnLRecord, User
+from app.api.deps import DbSession, OptionalUser
+from app.models import LinkedBroker, PnLRecord, PostComment, User, UserFollow
 from app.schemas import (
+    DashboardSummaryResponse,
     LeaderboardEntry,
     LeaderboardResponse,
     PublicUser,
     SentimentResponse,
 )
+
+# Short-lived in-memory cache for expensive dashboard aggregate queries
+_DASHBOARD_CACHE: dict[str, tuple[float, object]] = {}
+_CACHE_TTL_SECONDS = 10.0
+
+
+def _cache_get(key: str):
+    item = _DASHBOARD_CACHE.get(key)
+    if item and (time.monotonic() - item[0]) < _CACHE_TTL_SECONDS:
+        return item[1]
+    return None
+
+
+def _cache_set(key: str, value: object) -> None:
+    _DASHBOARD_CACHE[key] = (time.monotonic(), value)
 from app.services.pnl_sync import calendar_day_for
 from app.services.reactions import (
     get_cumulative_reactions_for_users,
@@ -43,6 +60,10 @@ def _public(user: User) -> PublicUser:
 async def sentiment(db: DbSession, day: date | None = Query(default=None)) -> SentimentResponse:
     """Aggregate the day's retail P&L into a single market-sentiment counter."""
     target = day or calendar_day_for()
+    cache_key = f"sentiment:{target.isoformat()}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached  # type: ignore[return-value]
     # Lifetime community total — every published day, including dates
     # before the static "since Oct 25" label.
     since_launch_total = await db.scalar(
@@ -102,7 +123,58 @@ async def sentiment(db: DbSession, day: date | None = Query(default=None)) -> Se
         .where(PnLRecord.date == target, PnLRecord.net_pnl < 0)
     )
 
-    return SentimentResponse(
+    ist = timezone(timedelta(hours=5, minutes=30))
+    day_start_utc = datetime.combine(target, dt_time.min, tzinfo=ist).astimezone(timezone.utc)
+    day_end_utc = day_start_utc + timedelta(days=1)
+
+    total_users_count = await db.scalar(
+        select(func.count())
+        .select_from(User)
+        .where(User.is_active.is_(True))
+    )
+    joined_today_count = await db.scalar(
+        select(func.count())
+        .select_from(User)
+        .where(
+            User.is_active.is_(True),
+            User.created_at >= day_start_utc,
+            User.created_at < day_end_utc,
+        )
+    )
+
+    # Compare against the most recent previous day with postings (e.g. Friday on a quiet Monday)
+    prev_day = await db.scalar(
+        select(func.max(PnLRecord.date)).where(
+            PnLRecord.date < target,
+            PnLRecord.net_pnl != 0,
+        )
+    )
+    pnl_delta_pct: float | None = None
+    verified_delta_pct: float | None = None
+    if prev_day is not None:
+        prev_rows = (
+            await db.execute(
+                select(PnLRecord.is_verified, func.sum(PnLRecord.net_pnl))
+                .where(PnLRecord.date == prev_day, PnLRecord.net_pnl != 0)
+                .group_by(PnLRecord.is_verified)
+            )
+        ).all()
+        prev_total = 0.0
+        prev_verified = 0.0
+        for is_v, s_pnl in prev_rows:
+            val = float(s_pnl or 0)
+            prev_total += val
+            if is_v:
+                prev_verified += val
+
+        if prev_total != 0:
+            pnl_delta_pct = round(((total - prev_total) / abs(prev_total)) * 100, 1)
+        if prev_verified != 0:
+            verified_delta_pct = round(
+                ((verified_total - prev_verified) / abs(prev_verified)) * 100, 1
+            )
+
+    res = SentimentResponse(
         date=target,
         net_pnl_total=round(total, 2),
         since_launch_net_pnl=round(float(since_launch_total or 0), 2),
@@ -118,21 +190,112 @@ async def sentiment(db: DbSession, day: date | None = Query(default=None)) -> Se
         average_pnl=round(total / count, 2) if count else 0.0,
         biggest_loss=round(biggest_loss, 2),
         biggest_gain=round(biggest_gain, 2),
+        total_users_count=int(total_users_count or 0),
+        joined_today_count=int(joined_today_count or 0),
+        pnl_delta_pct=pnl_delta_pct,
+        verified_delta_pct=verified_delta_pct,
         updated_at=datetime.now(timezone.utc),
+    )
+    _cache_set(cache_key, res)
+    return res
+
+
+@router.get("/dashboard-summary", response_model=DashboardSummaryResponse)
+async def dashboard_summary(
+    db: DbSession,
+    current_user: OptionalUser = None,
+    verified_only: bool | None = Query(default=None),
+    following_only: bool = Query(default=False),
+    sort: str = Query(default="recent", pattern="^(recent|worst|best)$"),
+    feed_limit: int = Query(default=10, ge=1, le=50),
+    x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
+) -> DashboardSummaryResponse:
+    """Single-round-trip endpoint returning Hero KPIs, Top 5 All-Time, Top 5 Today, and initial Feed."""
+    sent = await sentiment(db=db, day=None)
+
+    all_time_entries = _cache_get("top5:all_time:verified")
+    if all_time_entries is None:
+        all_time_res = await leaderboard(
+            db=db,
+            current_user=None,
+            day=None,
+            scope="all_time",
+            verified_only=True,
+            following_only=False,
+            sort="best",
+            limit=5,
+            offset=0,
+            x_client_id=None,
+        )
+        all_time_entries = all_time_res.entries
+        _cache_set("top5:all_time:verified", all_time_entries)
+
+    today_entries = _cache_get("top5:today:verified")
+    if today_entries is None:
+        today_res = await leaderboard(
+            db=db,
+            current_user=None,
+            day=None,
+            scope="today",
+            verified_only=True,
+            following_only=False,
+            sort="best",
+            limit=5,
+            offset=0,
+            x_client_id=None,
+        )
+        today_entries = today_res.entries
+        _cache_set("top5:today:verified", today_entries)
+
+    feed_res = await leaderboard(
+        db=db,
+        current_user=current_user,
+        day=None,
+        scope="today",
+        verified_only=verified_only,
+        following_only=following_only,
+        sort=sort,
+        limit=feed_limit,
+        offset=0,
+        x_client_id=x_client_id,
+    )
+
+    return DashboardSummaryResponse(
+        sentiment=sent,
+        all_time_top5=all_time_entries,  # type: ignore[arg-type]
+        today_top5=today_entries,  # type: ignore[arg-type]
+        feed=feed_res,
     )
 
 
 @router.get("/", response_model=LeaderboardResponse)
 async def leaderboard(
     db: DbSession,
+    current_user: OptionalUser = None,
     day: date | None = Query(default=None),
     scope: str = Query(default="today", pattern="^(today|all_time|cumulative)$"),
     verified_only: bool | None = Query(default=None),
+    following_only: bool = Query(default=False),
     sort: str = Query(default="recent", pattern="^(recent|worst|best)$"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
 ) -> LeaderboardResponse:
+    followed_ids: list[uuid.UUID] | None = None
+    if following_only:
+        if current_user is None:
+            return LeaderboardResponse(entries=[], total=0, scope=scope)
+        followed_ids = list(
+            (
+                await db.scalars(
+                    select(UserFollow.following_id).where(
+                        UserFollow.follower_id == current_user.user_id
+                    )
+                )
+            ).all()
+        )
+        if not followed_ids:
+            return LeaderboardResponse(entries=[], total=0, scope=scope)
     if scope in ("all_time", "cumulative") and day is None:
         subq = (
             select(
@@ -168,6 +331,8 @@ async def leaderboard(
                 filters.append(is_verified_cond)
             else:
                 filters.append(~is_verified_cond)
+        if followed_ids is not None:
+            filters.append(User.user_id.in_(followed_ids))
 
         if sort == "recent":
             order_by_list = [subq.c.latest_created_at.desc(), subq.c.latest_date.desc(), User.user_id.asc()]
@@ -278,6 +443,8 @@ async def leaderboard(
     )
     if verified_only is not None:
         query = query.where(PnLRecord.is_verified.is_(verified_only))
+    if followed_ids is not None:
+        query = query.where(PnLRecord.user_id.in_(followed_ids))
 
     if sort == "recent":
         order_by_list = [PnLRecord.created_at.desc(), PnLRecord.record_id.desc()]
@@ -311,6 +478,17 @@ async def leaderboard(
     daily_reactions_map, daily_user_map = await get_reactions_for_records(
         db, daily_record_ids, x_client_id
     )
+    comment_counts_by_record: dict[uuid.UUID, int] = {}
+    if daily_record_ids:
+        comment_rows = (
+            await db.execute(
+                select(PostComment.record_id, func.count(PostComment.comment_id))
+                .where(PostComment.record_id.in_(daily_record_ids))
+                .group_by(PostComment.record_id)
+            )
+        ).all()
+        for rid, cnt in comment_rows:
+            comment_counts_by_record[rid] = int(cnt or 0)
 
     entries = [
         LeaderboardEntry(
@@ -327,6 +505,7 @@ async def leaderboard(
             record_id=record.record_id,
             reactions=daily_reactions_map.get(record.record_id, {}),
             user_reactions=daily_user_map.get(record.record_id, []),
+            comments_count=comment_counts_by_record.get(record.record_id, 0),
         )
         for index, record in enumerate(records)
     ]
@@ -341,6 +520,11 @@ async def leaderboard(
             *(
                 [PnLRecord.is_verified.is_(verified_only)]
                 if verified_only is not None
+                else []
+            ),
+            *(
+                [PnLRecord.user_id.in_(followed_ids)]
+                if followed_ids is not None
                 else []
             ),
         )

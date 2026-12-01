@@ -1,34 +1,37 @@
 @import "tailwindcss";
 
 @theme {
-  /* --- Surfaces: flat, light, layered by hairline not by glow -------------- */
-  --color-canvas: #f4f6f8;
+  /* --- Surfaces: soft cool-gray canvas, crisp white cards --------------- */
+  --color-canvas: #f4f7fb;
   --color-surface: #ffffff;
-  --color-surface-alt: #fafbfc;
-  --color-surface-sunken: #eef1f4;
+  --color-surface-alt: #f8fafd;
+  --color-surface-sunken: #eef2f7;
 
   /* --- Ink ---------------------------------------------------------------- */
-  --color-foreground: #1e242b;
-  --color-ink-soft: #58616c;
-  --color-muted: #8a939e;
+  --color-foreground: #0f172a;
+  --color-ink-soft: #475569;
+  --color-muted: #64748b;
 
   /* --- Hairlines ---------------------------------------------------------- */
-  --color-line: #e5e8ec;
-  --color-line-strong: #d5d9de;
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
 
-  /* --- Brand: Zerodha blue. Chrome only, never a number. ------------------ */
-  --color-brand: #387ed1;
-  --color-brand-dark: #2b62a8;
-  --color-brand-soft: #eaf2fb;
+  /* --- Brand: Deep Navy + Royal Blue ------------------------------------- */
+  --color-navy: #0b1f44;
+  --color-navy-mid: #102957;
+  --color-navy-light: #13316c;
+  --color-brand: #1d63ed;
+  --color-brand-dark: #154ec4;
+  --color-brand-soft: #eaf1ff;
 
-  /* --- Semantics: reserved for numbers only. ------------------------------ */
+  /* --- Semantics: reserved for numbers & status -------------------------- */
   --color-profit: #0f9960;
-  --color-profit-soft: #e8f5ef;
-  --color-loss: #d64545;
-  --color-loss-soft: #fceded;
-  --color-amber: #a86a12;
-  --color-amber-soft: #fdf5e6;
-  --color-signal: #387ed1;
+  --color-profit-soft: #e6f6ef;
+  --color-loss: #e11d48;
+  --color-loss-soft: #ffe4e6;
+  --color-amber: #d97706;
+  --color-amber-soft: #fef3c7;
+  --color-signal: #1d63ed;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", sans-serif;
@@ -69,7 +72,7 @@
 :root {
   --background: var(--color-canvas);
   --foreground: var(--color-foreground);
-  --card-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --card-shadow: 0 2px 10px rgba(11, 31, 68, 0.05), 0 1px 2px rgba(11, 31, 68, 0.04);
 }
 
 html {
@@ -184,11 +187,11 @@ html.dark ::selection,
    Surfaces
    -------------------------------------------------------------------------- */
 
-/* Standard content card: white, hairline border, whisper of shadow. */
+/* Standard content card: white, hairline border, subtle elevation shadow. */
 @utility card {
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   box-shadow: var(--card-shadow);
 }
 
@@ -196,7 +199,7 @@ html.dark ::selection,
 @utility panel {
   background: var(--color-surface-alt);
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
 }
 
 /* Table row hover. */
