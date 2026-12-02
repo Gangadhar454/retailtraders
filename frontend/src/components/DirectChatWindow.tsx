@@ -4,19 +4,18 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
+import {
+  ChatMessageBubble,
+  validateAndUploadChatMedia,
+} from "@/components/ChatMessageBubble";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { messagesApi, socialApi } from "@/lib/api";
+import { getChatWebSocketUrl, messagesApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type { DirectMessage, PublicUser } from "@/lib/types";
 
 interface DirectChatWindowProps {
   peer: PublicUser;
   onClose: () => void;
-}
-
-function shortTime(iso: string): string {
-  const date = new Date(iso);
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 function formatPresence(isOnline: boolean, lastSeenAt: string | null): string | null {
@@ -38,14 +37,17 @@ const QUICK_STARTERS = [
 
 export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   const { user, isAuthenticated } = useAuth();
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [isOnline, setIsOnline] = useState(false);
   const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,6 +67,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
       try {
         const res = await messagesApi.threadWith(peer.username);
         if (!cancelled) {
+          setConversationId(res.conversation_id);
           setMessages(res.messages);
           setIsOnline(Boolean(res.is_online));
           setLastSeenAt(res.last_seen_at ?? null);
@@ -77,12 +80,41 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
       }
     }
     void load();
-    const interval = setInterval(load, 5_000);
+    const interval = setInterval(load, 8_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
   }, [isAuthenticated, peer.username]);
+
+  // Real-time WebSocket updates
+  useEffect(() => {
+    if (!isAuthenticated || !conversationId) return;
+    const wsUrl = getChatWebSocketUrl();
+    if (!wsUrl) return;
+    const ws = new WebSocket(wsUrl);
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (
+          data.type === "new_message" &&
+          data.conversation_id === conversationId &&
+          data.message
+        ) {
+          setMessages((prev) =>
+            prev.some((m) => m.message_id === data.message.message_id)
+              ? prev
+              : [...prev, data.message],
+          );
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    return () => {
+      ws.close();
+    };
+  }, [isAuthenticated, conversationId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -94,13 +126,44 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
     setSending(true);
     setError(null);
     try {
-      const sent = await messagesApi.sendTo(peer.username, trimmed);
-      setMessages((prev) => [...prev, sent]);
+      const sent = await messagesApi.sendTo(peer.username, { body: trimmed });
+      setMessages((prev) =>
+        prev.some((m) => m.message_id === sent.message_id)
+          ? prev
+          : [...prev, sent],
+      );
       setDraft("");
     } catch {
       setError("Failed to send message. Please try again.");
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const uploaded = await validateAndUploadChatMedia(file);
+      const sent = await messagesApi.sendTo(peer.username, {
+        body: draft.trim(),
+        message_type: uploaded.message_type,
+        media_url: uploaded.media_url,
+        duration_sec: uploaded.duration_sec,
+      });
+      setMessages((prev) =>
+        prev.some((m) => m.message_id === sent.message_id)
+          ? prev
+          : [...prev, sent],
+      );
+      setDraft("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload media.");
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -192,7 +255,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
                   Start a conversation with {peer.display_name}
                 </p>
                 <p className="mt-1 text-[11.5px] text-muted">
-                  Send a message or pick a quick starter below:
+                  Send a message, image, or ≤1m video:
                 </p>
                 <div className="mt-3 flex flex-col gap-1.5 w-full">
                   {QUICK_STARTERS.map((q) => (
@@ -209,28 +272,13 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
                 </div>
               </div>
             ) : (
-              messages.map((m) => {
-                const mine = m.sender_id === user?.user_id;
-                return (
-                  <div
-                    key={m.message_id}
-                    className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
-                  >
-                    <div
-                      className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-[13px] leading-snug shadow-2xs ${
-                        mine
-                          ? "rounded-br-sm bg-brand text-white"
-                          : "rounded-bl-sm border border-line bg-surface text-foreground"
-                      }`}
-                    >
-                      {m.body}
-                    </div>
-                    <span className="mt-0.5 px-1 text-[10px] text-muted">
-                      {shortTime(m.created_at)}
-                    </span>
-                  </div>
-                );
-              })
+              messages.map((m) => (
+                <ChatMessageBubble
+                  key={m.message_id}
+                  message={m}
+                  mine={m.sender_id === user?.user_id}
+                />
+              ))
             )}
             <div ref={bottomRef} />
           </div>
@@ -244,8 +292,38 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           {/* Composer */}
           <form
             onSubmit={handleSubmit}
-            className="flex items-center gap-2 border-t border-line bg-surface p-3"
+            className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/mp4,video/webm,video/quicktime"
+              onChange={handleFilePicked}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading || sending}
+              title="Attach image or ≤1 min video"
+              aria-label="Attach image or video"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-surface-alt text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-45 cursor-pointer"
+            >
+              {uploading ? (
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" className="h-4.5 w-4.5">
+                  <path
+                    d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+
             <input
               type="text"
               value={draft}
@@ -253,11 +331,11 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               placeholder={`Message ${peer.display_name}...`}
               maxLength={1000}
               autoFocus
-              className="flex-1 rounded-xl border border-line bg-surface-alt px-3.5 py-2 text-[13px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
+              className="flex-1 min-w-0 rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
             />
             <button
               type="submit"
-              disabled={sending || !draft.trim()}
+              disabled={sending || uploading || !draft.trim()}
               aria-label="Send message"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white transition-colors hover:bg-brand-dark disabled:opacity-45 cursor-pointer"
             >

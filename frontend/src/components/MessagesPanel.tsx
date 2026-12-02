@@ -1,13 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
+import {
+  ChatMessageBubble,
+  validateAndUploadChatMedia,
+} from "@/components/ChatMessageBubble";
+import { GroupCreateModal } from "@/components/GroupCreateModal";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { messagesApi } from "@/lib/api";
+import { getChatWebSocketUrl, messagesApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
-import type { ConversationPreview, DirectMessage, PublicUser } from "@/lib/types";
+import type {
+  ConversationPreview,
+  DirectMessage,
+  GroupMember,
+  PublicUser,
+} from "@/lib/types";
 
 interface MessagesPanelProps {
   activeChatUsername?: string | null;
@@ -25,7 +35,10 @@ function shortTime(iso: string): string {
   return `${Math.floor(hrs / 24)}d`;
 }
 
-function formatLastSeen(isOnline?: boolean, lastSeenAt?: string | null): string | null {
+function formatLastSeen(
+  isOnline?: boolean,
+  lastSeenAt?: string | null,
+): string | null {
   if (isOnline) return "Online";
   if (!lastSeenAt) return null;
   const diffMs = Date.now() - new Date(lastSeenAt).getTime();
@@ -47,26 +60,37 @@ export function MessagesPanel({
   const [totalUnread, setTotalUnread] = useState(0);
   const [loading, setLoading] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
 
-  // Active inline thread state
+  // Active thread: either by conversationId (DM or Group) or by username (DM)
   const [internalUsername, setInternalUsername] = useState<string | null>(
     activeChatUsername ?? null,
   );
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const selectedUsername =
+    activeChatUsername !== undefined ? activeChatUsername : internalUsername;
+
+  const [threadType, setThreadType] = useState<"dm" | "group">("dm");
+  const [threadTitle, setThreadTitle] = useState<string | null>(null);
   const [threadPeer, setThreadPeer] = useState<PublicUser | null>(null);
+  const [threadMembers, setThreadMembers] = useState<GroupMember[]>([]);
   const [threadOnline, setThreadOnline] = useState(false);
   const [threadLastSeen, setThreadLastSeen] = useState<string | null>(null);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
 
-  const selectedUsername =
-    activeChatUsername !== undefined ? activeChatUsername : internalUsername;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
 
   const loadConversations = useCallback(async () => {
     if (!isAuthenticated) return;
     try {
-      const res = await messagesApi.conversations(30);
+      const res = await messagesApi.conversations(40);
       setConversations(res.conversations);
       setTotalUnread(res.total_unread);
     } catch {
@@ -82,22 +106,29 @@ export function MessagesPanel({
     (async () => {
       if (!cancelled) await loadConversations();
     })();
-    const interval = setInterval(() => void loadConversations(), 12_000);
+    const interval = setInterval(() => void loadConversations(), 15_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
   }, [isAuthenticated, loadConversations]);
 
-  // Load selected thread
+  // Load selected thread (by conversationId OR username)
   useEffect(() => {
-    if (!isAuthenticated || !selectedUsername) return;
+    if (!isAuthenticated || (!selectedConvId && !selectedUsername)) return;
     let cancelled = false;
+
     async function loadThread() {
       try {
-        const res = await messagesApi.threadWith(selectedUsername!);
+        const res = selectedConvId
+          ? await messagesApi.conversationThread(selectedConvId)
+          : await messagesApi.threadWith(selectedUsername!);
         if (!cancelled) {
-          setThreadPeer(res.peer);
+          setActiveConvId(res.conversation_id);
+          setThreadType(res.type === "group" ? "group" : "dm");
+          setThreadTitle(res.name ?? res.peer?.display_name ?? null);
+          setThreadPeer(res.peer ?? null);
+          setThreadMembers(res.members ?? []);
           setThreadOnline(Boolean(res.is_online));
           setThreadLastSeen(res.last_seen_at ?? null);
           setMessages(res.messages);
@@ -110,68 +141,147 @@ export function MessagesPanel({
       }
     }
     void loadThread();
-    const interval = setInterval(async () => {
-      try {
-        const res = await messagesApi.threadWith(selectedUsername!);
-        if (!cancelled) {
-          setThreadOnline(Boolean(res.is_online));
-          setThreadLastSeen(res.last_seen_at ?? null);
-          setMessages(res.messages);
-        }
-      } catch {
-        // Ignore
-      }
-    }, 6_000);
+    const interval = setInterval(loadThread, 8_000);
 
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [isAuthenticated, selectedUsername, loadConversations]);
+  }, [isAuthenticated, selectedConvId, selectedUsername, loadConversations]);
+
+  // Real-time WebSocket updates for active thread & conversation list
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const wsUrl = getChatWebSocketUrl();
+    if (!wsUrl) return;
+    const ws = new WebSocket(wsUrl);
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "new_message" && data.message) {
+          if (activeConvId && data.conversation_id === activeConvId) {
+            setMessages((prev) =>
+              prev.some((m) => m.message_id === data.message.message_id)
+                ? prev
+                : [...prev, data.message],
+            );
+          }
+          void loadConversations();
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    return () => {
+      ws.close();
+    };
+  }, [isAuthenticated, activeConvId, loadConversations]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedUsername || !draft.trim() || sending) return;
+    if (!draft.trim() || sending) return;
     setSending(true);
+    setMediaError(null);
     try {
-      const sent = await messagesApi.sendTo(selectedUsername, draft.trim());
-      setMessages((prev) => [...prev, sent]);
+      const sent = activeConvId
+        ? await messagesApi.sendToConversation(activeConvId, {
+            body: draft.trim(),
+          })
+        : await messagesApi.sendTo(selectedUsername!, { body: draft.trim() });
+      setMessages((prev) =>
+        prev.some((m) => m.message_id === sent.message_id)
+          ? prev
+          : [...prev, sent],
+      );
       setDraft("");
       void loadConversations();
     } catch {
-      // Ignore
+      setMediaError("Failed to send message.");
     } finally {
       setSending(false);
     }
   }
 
-  function openThread(username: string | null) {
-    setInternalUsername(username);
-    if (username) setThreadLoading(true);
-    onSelectChat?.(username);
+  async function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setMediaError(null);
+    try {
+      const uploaded = await validateAndUploadChatMedia(file);
+      const sent = activeConvId
+        ? await messagesApi.sendToConversation(activeConvId, {
+            body: draft.trim(),
+            message_type: uploaded.message_type,
+            media_url: uploaded.media_url,
+            duration_sec: uploaded.duration_sec,
+          })
+        : await messagesApi.sendTo(selectedUsername!, {
+            body: draft.trim(),
+            message_type: uploaded.message_type,
+            media_url: uploaded.media_url,
+            duration_sec: uploaded.duration_sec,
+          });
+      setMessages((prev) =>
+        prev.some((m) => m.message_id === sent.message_id)
+          ? prev
+          : [...prev, sent],
+      );
+      setDraft("");
+      void loadConversations();
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : "Failed to upload media.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function openConversation(c: ConversationPreview) {
+    setMediaError(null);
+    setThreadLoading(true);
+    setSelectedConvId(c.conversation_id);
+    setInternalUsername(c.peer?.username ?? null);
+    onSelectChat?.(c.peer?.username ?? null);
+  }
+
+  function backToList() {
+    setMediaError(null);
+    setSelectedConvId(null);
+    setInternalUsername(null);
+    setActiveConvId(null);
+    onSelectChat?.(null);
   }
 
   const filteredConversations = conversations.filter((c) => {
     const q = filterQuery.trim().toLowerCase();
     if (!q) return true;
-    return (
-      c.peer.display_name.toLowerCase().includes(q) ||
-      c.peer.username.toLowerCase().includes(q)
-    );
+    const label = (c.name || c.peer?.display_name || "").toLowerCase();
+    const handle = (c.peer?.username || "").toLowerCase();
+    return label.includes(q) || handle.includes(q);
   });
 
-  const inActiveThread = isAuthenticated && Boolean(selectedUsername);
+  const inActiveThread =
+    isAuthenticated && Boolean(selectedConvId || selectedUsername);
+
+  const onlineMembersCount = threadMembers.filter(
+    (m) => m.is_online && m.user.user_id !== user?.user_id,
+  ).length;
 
   return (
     <section className="card flex h-full min-h-[540px] flex-col overflow-hidden">
-      {/* Header: 1-on-1 Person Header when in a thread, or Messages List Header */}
+      {/* Header */}
       {inActiveThread ? (
         <div className="flex items-center justify-between gap-2.5 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-3.5 py-3 text-white">
           <div className="flex items-center gap-2.5 min-w-0">
             {!singleUserMode && (
               <button
                 type="button"
-                onClick={() => openThread(null)}
+                onClick={backToList}
                 aria-label="Back to all chats"
                 className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
               >
@@ -188,19 +298,27 @@ export function MessagesPanel({
             )}
 
             <div className="relative shrink-0">
-              <span
-                className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold ring-2 ring-white/25"
-                style={{
-                  background: avatarTint(
-                    threadPeer?.avatar_seed || selectedUsername || "u",
-                  ),
-                  color: avatarInk(
-                    threadPeer?.avatar_seed || selectedUsername || "u",
-                  ),
-                }}
-              >
-                {initials(threadPeer?.display_name || selectedUsername || "U")}
-              </span>
+              {threadType === "group" ? (
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-[#1D63ED] text-white ring-2 ring-white/25">
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
+                    <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+                  </svg>
+                </span>
+              ) : (
+                <span
+                  className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold ring-2 ring-white/25"
+                  style={{
+                    background: avatarTint(
+                      threadPeer?.avatar_seed || selectedUsername || "u",
+                    ),
+                    color: avatarInk(
+                      threadPeer?.avatar_seed || selectedUsername || "u",
+                    ),
+                  }}
+                >
+                  {initials(threadPeer?.display_name || selectedUsername || "U")}
+                </span>
+              )}
               {threadOnline && (
                 <span
                   title="Online"
@@ -211,19 +329,31 @@ export function MessagesPanel({
 
             <div className="min-w-0">
               <div className="flex items-center gap-1">
-                <Link
-                  href={`/u/${threadPeer?.username || selectedUsername}`}
-                  className="truncate text-[13px] font-bold text-white hover:underline"
-                >
-                  {threadPeer?.display_name || `@${selectedUsername}`}
-                </Link>
+                {threadType === "group" ? (
+                  <span className="truncate text-[13px] font-bold text-white">
+                    {threadTitle || "Group Chat"}
+                  </span>
+                ) : (
+                  <Link
+                    href={`/u/${threadPeer?.username || selectedUsername}`}
+                    className="truncate text-[13px] font-bold text-white hover:underline"
+                  >
+                    {threadPeer?.display_name || `@${selectedUsername}`}
+                  </Link>
+                )}
                 {threadPeer?.is_verified_publisher && (
                   <VerifiedBadge size="sm" label="" />
                 )}
               </div>
               <p className="truncate text-[10.5px] text-blue-200/85">
-                {formatLastSeen(threadOnline, threadLastSeen) ||
-                  `@${threadPeer?.username || selectedUsername}`}
+                {threadType === "group"
+                  ? `${threadMembers.length} members${
+                      onlineMembersCount > 0
+                        ? ` · ${onlineMembersCount} online`
+                        : ""
+                    }`
+                  : formatLastSeen(threadOnline, threadLastSeen) ||
+                    `@${threadPeer?.username || selectedUsername}`}
               </p>
             </div>
           </div>
@@ -260,12 +390,23 @@ export function MessagesPanel({
             )}
           </div>
 
-          <Link
-            href="/community"
-            className="text-[12px] font-semibold text-brand hover:underline"
-          >
-            View all &rarr;
-          </Link>
+          <div className="flex items-center gap-2">
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => setGroupModalOpen(true)}
+                className="rounded-lg bg-brand-soft px-2.5 py-1 text-[11px] font-bold text-brand hover:bg-brand hover:text-white transition-colors cursor-pointer"
+              >
+                + Group
+              </button>
+            )}
+            <Link
+              href="/community"
+              className="text-[12px] font-semibold text-brand hover:underline"
+            >
+              View all &rarr;
+            </Link>
+          </div>
         </div>
       )}
 
@@ -275,7 +416,7 @@ export function MessagesPanel({
           <span className="grid h-12 w-12 place-items-center rounded-full bg-brand-soft text-brand">
             <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6">
               <path
-                d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"
                 stroke="currentColor"
                 strokeWidth="1.9"
                 strokeLinecap="round"
@@ -284,10 +425,10 @@ export function MessagesPanel({
             </svg>
           </span>
           <h3 className="mt-3 text-[14px] font-bold text-foreground">
-            Trader Direct Messages
+            Trader Direct &amp; Group Chats
           </h3>
           <p className="mt-1 text-[12.5px] text-muted">
-            Sign in to chat directly with verified traders, share setups, and discuss market levels.
+            Sign in to chat with traders, join strategy groups, and share charts or 1-min video clips.
           </p>
           <Link
             href="/login"
@@ -296,7 +437,7 @@ export function MessagesPanel({
             Sign in to Chat
           </Link>
         </div>
-      ) : selectedUsername ? (
+      ) : inActiveThread ? (
         /* Active Conversation Thread */
         <div className="flex flex-1 flex-col overflow-hidden">
           <div className="flex-1 overflow-y-auto bg-surface-alt/50 p-3.5 space-y-2.5">
@@ -307,53 +448,76 @@ export function MessagesPanel({
             ) : messages.length === 0 ? (
               <div className="py-8 text-center px-3">
                 <p className="text-[13px] font-semibold text-foreground">
-                  Start chatting with {threadPeer?.display_name || `@${selectedUsername}`}
+                  Start chatting in {threadTitle || `@${selectedUsername}`}
                 </p>
                 <p className="mt-1 text-[11.5px] text-muted">
-                  Send your first message below.
+                  Send text, images, or short videos (up to 1 min).
                 </p>
               </div>
             ) : (
-              messages.map((m) => {
-                const mine = m.sender_id === user?.user_id;
-                return (
-                  <div
-                    key={m.message_id}
-                    className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
-                  >
-                    <div
-                      className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-[12.5px] leading-snug shadow-2xs ${
-                        mine
-                          ? "bg-brand text-white rounded-br-sm"
-                          : "border border-line bg-surface text-foreground rounded-bl-sm"
-                      }`}
-                    >
-                      {m.body}
-                    </div>
-                    <span className="mt-0.5 px-1 text-[10px] text-muted">
-                      {shortTime(m.created_at)}
-                    </span>
-                  </div>
-                );
-              })
+              messages.map((m) => (
+                <ChatMessageBubble
+                  key={m.message_id}
+                  message={m}
+                  mine={m.sender_id === user?.user_id}
+                  showSender={threadType === "group"}
+                />
+              ))
             )}
+            <div ref={bottomRef} />
           </div>
+
+          {mediaError && (
+            <p className="border-t border-line bg-loss-soft px-3 py-1.5 text-[11.5px] font-medium text-loss">
+              {mediaError}
+            </p>
+          )}
 
           <form
             onSubmit={handleSend}
-            className="flex items-center gap-2 border-t border-line bg-surface p-3"
+            className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/mp4,video/webm,video/quicktime"
+              onChange={handleFilePicked}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading || sending}
+              title="Attach image or ≤1 min video"
+              aria-label="Attach image or video"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-surface-alt text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-45 cursor-pointer"
+            >
+              {uploading ? (
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+                  <path
+                    d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+
             <input
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Message ${threadPeer?.display_name || selectedUsername}...`}
+              placeholder={`Message ${threadTitle || selectedUsername}...`}
               maxLength={1000}
-              className="flex-1 rounded-xl border border-line bg-surface-alt px-3.5 py-2 text-[12.5px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
+              className="flex-1 min-w-0 rounded-xl border border-line bg-surface-alt px-3 py-2 text-[12.5px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
             />
             <button
               type="submit"
-              disabled={sending || !draft.trim()}
+              disabled={sending || uploading || !draft.trim()}
               aria-label="Send message"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white hover:bg-brand-dark disabled:opacity-45 cursor-pointer"
             >
@@ -371,7 +535,7 @@ export function MessagesPanel({
               type="search"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
-              placeholder="Filter conversations..."
+              placeholder="Filter chats & groups..."
               className="w-full rounded-lg border border-line bg-surface-alt px-3 py-1.5 text-[12px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
             />
           </div>
@@ -393,72 +557,102 @@ export function MessagesPanel({
                   No messages yet
                 </p>
                 <p className="mt-1 text-[12px] text-muted">
-                  Click &ldquo;Message&rdquo; on any trader in the feed or visit Community to start chatting.
+                  Click &ldquo;+ Group&rdquo; or message any trader to start chatting.
                 </p>
               </div>
             ) : (
-              filteredConversations.map((c) => (
-                <button
-                  key={c.conversation_id}
-                  type="button"
-                  onClick={() => openThread(c.peer.username)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-alt cursor-pointer"
-                >
-                  <div className="relative shrink-0">
-                    <span
-                      className="grid h-9 w-9 place-items-center rounded-full text-[11px] font-bold"
-                      style={{
-                        background: avatarTint(
-                          c.peer.avatar_seed || c.peer.username,
-                        ),
-                        color: avatarInk(c.peer.avatar_seed || c.peer.username),
-                      }}
-                    >
-                      {initials(c.peer.display_name)}
-                    </span>
-                    {c.is_online && (
-                      <span
-                        title="Online"
-                        className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-surface"
-                      />
-                    )}
-                  </div>
+              filteredConversations.map((c) => {
+                const isGroup = c.type === "group";
+                const title = isGroup
+                  ? c.name || "Group Chat"
+                  : c.peer?.display_name || "Trader";
+                return (
+                  <button
+                    key={c.conversation_id}
+                    type="button"
+                    onClick={() => openConversation(c)}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-alt cursor-pointer"
+                  >
+                    <div className="relative shrink-0">
+                      {isGroup ? (
+                        <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-soft text-brand">
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="currentColor"
+                            className="h-4.5 w-4.5"
+                          >
+                            <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+                          </svg>
+                        </span>
+                      ) : (
+                        <span
+                          className="grid h-9 w-9 place-items-center rounded-full text-[11px] font-bold"
+                          style={{
+                            background: avatarTint(
+                              c.peer?.avatar_seed || c.peer?.username || "u",
+                            ),
+                            color: avatarInk(
+                              c.peer?.avatar_seed || c.peer?.username || "u",
+                            ),
+                          }}
+                        >
+                          {initials(title)}
+                        </span>
+                      )}
+                      {c.is_online && (
+                        <span
+                          title="Online"
+                          className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-surface"
+                        />
+                      )}
+                    </div>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span className="truncate text-[13px] font-bold text-foreground">
-                          {c.peer.display_name}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="truncate text-[13px] font-bold text-foreground">
+                            {title}
+                          </span>
+                          {!isGroup && c.peer?.is_verified_publisher && (
+                            <VerifiedBadge size="sm" label="" />
+                          )}
+                          {isGroup && (
+                            <span className="shrink-0 rounded bg-surface-sunken px-1.5 py-0.5 text-[9.5px] font-semibold text-muted">
+                              {c.member_count ?? 2}
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 text-[11px] text-muted">
+                          {shortTime(c.last_message_at)}
                         </span>
-                        {c.peer.is_verified_publisher && (
-                          <VerifiedBadge size="sm" label="" />
-                        )}
                       </div>
-                      <span className="shrink-0 text-[11px] text-muted">
-                        {shortTime(c.last_message_at)}
-                      </span>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <p className="truncate text-[12px] text-ink-soft">
+                          {isGroup && c.last_sender_name && c.last_message
+                            ? `${c.last_sender_name}: ${c.last_message}`
+                            : c.last_message || "Start chatting..."}
+                        </p>
+                        {c.unread_count > 0 ? (
+                          <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">
+                            {c.unread_count}
+                          </span>
+                        ) : c.is_online ? (
+                          <span className="shrink-0 text-[10px] font-semibold text-profit">
+                            Online
+                          </span>
+                        ) : c.last_seen_at ? (
+                          <span className="shrink-0 text-[10px] text-muted">
+                            {formatLastSeen(false, c.last_seen_at)?.replace(
+                              "Last seen ",
+                              "",
+                            )}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="mt-0.5 flex items-center justify-between gap-2">
-                      <p className="truncate text-[12px] text-ink-soft">
-                        {c.last_message || "Start chatting..."}
-                      </p>
-                      {c.unread_count > 0 ? (
-                        <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">
-                          {c.unread_count}
-                        </span>
-                      ) : c.is_online ? (
-                        <span className="shrink-0 text-[10px] font-semibold text-profit">
-                          Online
-                        </span>
-                      ) : c.last_seen_at ? (
-                        <span className="shrink-0 text-[10px] text-muted">
-                          {formatLastSeen(false, c.last_seen_at)?.replace("Last seen ", "")}
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                </button>
-              ))
+                  </button>
+                );
+              })
             )}
           </div>
 
@@ -488,7 +682,7 @@ export function MessagesPanel({
               >
                 <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
                   <path
-                    d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                    d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"
                     stroke="currentColor"
                     strokeWidth="2"
                     strokeLinecap="round"
@@ -501,6 +695,15 @@ export function MessagesPanel({
           </div>
         </>
       )}
+
+      <GroupCreateModal
+        open={groupModalOpen}
+        onClose={() => setGroupModalOpen(false)}
+        onCreated={(group) => {
+          setConversations((prev) => [group, ...prev]);
+          openConversation(group);
+        }}
+      />
     </section>
   );
 }

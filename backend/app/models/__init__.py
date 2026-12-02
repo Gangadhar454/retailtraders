@@ -374,18 +374,24 @@ class LeaderboardReaction(Base):
 
 
 class Conversation(Base):
-    """Direct-message conversation between two traders (user1_id < user2_id)."""
+    """Direct-message or group-chat conversation."""
 
     __tablename__ = "conversations"
 
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    user1_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    type: Mapped[str] = mapped_column(String(16), default="dm", index=True)  # dm | group
+    name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
-    user2_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    user1_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    user2_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=True
     )
     last_message_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
@@ -394,8 +400,11 @@ class Conversation(Base):
         DateTime(timezone=True), default=utcnow
     )
 
-    user1: Mapped[User] = relationship("User", foreign_keys=[user1_id])
-    user2: Mapped[User] = relationship("User", foreign_keys=[user2_id])
+    user1: Mapped[User | None] = relationship("User", foreign_keys=[user1_id])
+    user2: Mapped[User | None] = relationship("User", foreign_keys=[user2_id])
+    members: Mapped[list[ConversationMember]] = relationship(
+        "ConversationMember", back_populates="conversation", cascade="all, delete-orphan"
+    )
     messages: Mapped[list[DirectMessage]] = relationship(
         "DirectMessage", back_populates="conversation", cascade="all, delete-orphan"
     )
@@ -405,8 +414,40 @@ class Conversation(Base):
     )
 
 
+class ConversationMember(Base):
+    """Participant in a group (or DM) conversation."""
+
+    __tablename__ = "conversation_members"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("conversations.conversation_id", ondelete="CASCADE"),
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), default="member")  # admin | member
+    last_read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+    conversation: Mapped[Conversation] = relationship("Conversation", back_populates="members")
+    user: Mapped[User] = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "user_id", name="uq_conv_member"),
+    )
+
+
 class DirectMessage(Base):
-    """Individual direct message inside a conversation."""
+    """Individual text, image, or 1-minute video message inside a conversation."""
 
     __tablename__ = "direct_messages"
 
@@ -421,10 +462,15 @@ class DirectMessage(Base):
     sender_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
     )
-    recipient_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    recipient_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=True
     )
-    body: Mapped[str] = mapped_column(String(1000))
+    body: Mapped[str] = mapped_column(String(1000), default="")
+    message_type: Mapped[str] = mapped_column(String(16), default="text")  # text | image | video
+    media_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reply_to_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
@@ -432,7 +478,7 @@ class DirectMessage(Base):
 
     conversation: Mapped[Conversation] = relationship("Conversation", back_populates="messages")
     sender: Mapped[User] = relationship("User", foreign_keys=[sender_id])
-    recipient: Mapped[User] = relationship("User", foreign_keys=[recipient_id])
+    recipient: Mapped[User | None] = relationship("User", foreign_keys=[recipient_id])
 
 
 class PostComment(Base):

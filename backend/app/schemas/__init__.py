@@ -532,26 +532,73 @@ class UserBlockManualRequest(BaseModel):
 
 
 # --------------------------------------------------------------------------
-# Direct Messaging, Comments, Notifications & Search
+# Direct Messaging, Group Chat, Media, Comments, Notifications & Search
 # --------------------------------------------------------------------------
+class MediaPresignRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=180)
+    content_type: str = Field(min_length=3, max_length=80)
+    size_bytes: int = Field(gt=0)
+    duration_sec: int | None = Field(default=None, ge=0, le=60)
+
+
+class MediaPresignResponse(BaseModel):
+    upload_url: str
+    media_url: str
+    key: str
+    message_type: str
+
+
 class DirectMessageOut(BaseModel):
     message_id: uuid.UUID
     conversation_id: uuid.UUID
     sender_id: uuid.UUID
-    recipient_id: uuid.UUID
-    body: str
+    sender_name: str | None = None
+    sender_username: str | None = None
+    recipient_id: uuid.UUID | None = None
+    body: str = ""
+    message_type: str = "text"
+    media_url: str | None = None
+    thumbnail_url: str | None = None
+    duration_sec: int | None = None
+    reply_to_id: uuid.UUID | None = None
     is_read: bool
     created_at: UtcDateTime
 
 
 class DirectMessageCreate(BaseModel):
-    body: str = Field(min_length=1, max_length=1000)
+    body: str = Field(default="", max_length=1000)
+    message_type: str = Field(default="text", pattern="^(text|image|video)$")
+    media_url: str | None = None
+    thumbnail_url: str | None = None
+    duration_sec: int | None = Field(default=None, ge=0, le=60)
+    reply_to_id: uuid.UUID | None = None
+
+
+class GroupMemberOut(BaseModel):
+    user: PublicUser
+    role: str = "member"
+    is_online: bool = False
+    last_seen_at: UtcDateTime | None = None
+
+
+class GroupCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    member_usernames: list[str] = Field(default_factory=list, max_length=50)
+
+
+class GroupAddMemberRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
 
 
 class ConversationPreviewOut(BaseModel):
     conversation_id: uuid.UUID
-    peer: PublicUser
+    type: str = "dm"
+    name: str | None = None
+    avatar_url: str | None = None
+    member_count: int = 2
+    peer: PublicUser | None = None
     last_message: str | None = None
+    last_sender_name: str | None = None
     last_message_at: UtcDateTime
     unread_count: int = 0
     is_online: bool = False
@@ -565,7 +612,10 @@ class ConversationListResponse(BaseModel):
 
 class ConversationThreadResponse(BaseModel):
     conversation_id: uuid.UUID
-    peer: PublicUser
+    type: str = "dm"
+    name: str | None = None
+    peer: PublicUser | None = None
+    members: list[GroupMemberOut] = Field(default_factory=list)
     is_online: bool = False
     last_seen_at: UtcDateTime | None = None
     messages: list[DirectMessageOut]

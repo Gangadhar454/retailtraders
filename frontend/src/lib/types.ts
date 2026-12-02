@@ -295,16 +295,35 @@ export interface DirectMessage {
   message_id: string;
   conversation_id: string;
   sender_id: string;
-  recipient_id: string;
+  sender_name?: string | null;
+  sender_username?: string | null;
+  recipient_id?: string | null;
   body: string;
+  message_type?: "text" | "image" | "video";
+  media_url?: string | null;
+  thumbnail_url?: string | null;
+  duration_sec?: number | null;
+  reply_to_id?: string | null;
   is_read: boolean;
   created_at: string;
 }
 
+export interface GroupMember {
+  user: PublicUser;
+  role: string;
+  is_online: boolean;
+  last_seen_at?: string | null;
+}
+
 export interface ConversationPreview {
   conversation_id: string;
-  peer: PublicUser;
+  type?: "dm" | "group";
+  name?: string | null;
+  avatar_url?: string | null;
+  member_count?: number;
+  peer?: PublicUser | null;
   last_message: string | null;
+  last_sender_name?: string | null;
   last_message_at: string;
   unread_count: number;
   is_online?: boolean;
@@ -318,10 +337,20 @@ export interface ConversationListResponse {
 
 export interface ConversationThreadResponse {
   conversation_id: string;
-  peer: PublicUser;
+  type?: "dm" | "group";
+  name?: string | null;
+  peer?: PublicUser | null;
+  members?: GroupMember[];
   is_online?: boolean;
   last_seen_at?: string | null;
   messages: DirectMessage[];
+}
+
+export interface MediaPresignResponse {
+  upload_url: string;
+  media_url: string;
+  key: string;
+  message_type: "image" | "video";
 }
 
 export interface PostComment {

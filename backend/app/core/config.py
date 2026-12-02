@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:6379/0"
     presence_ttl_seconds: int = 90
 
+    # --- S3 + CloudFront Media Storage ------------------------------------
+    s3_bucket: str = ""
+    cloudfront_domain: str = ""
+    aws_region: str = "ap-south-1"
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+
     # --- Database ---------------------------------------------------------
     database_url: str = Field(
         default="postgresql+asyncpg://postgres:postgres@localhost:5432/netpnl"

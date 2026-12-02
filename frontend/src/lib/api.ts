@@ -13,6 +13,7 @@ import type {
   GlobalSearchResponse,
   LeaderboardResponse,
   LinkedBroker,
+  MediaPresignResponse,
   NotificationItem,
   PostComment,
   PublishHistoryResponse,
@@ -780,7 +781,7 @@ export const adminApi = {
 // Direct Messages & Social
 // ---------------------------------------------------------------------------
 export const messagesApi = {
-  conversations: (limit = 30): Promise<ConversationListResponse> =>
+  conversations: (limit = 40): Promise<ConversationListResponse> =>
     apiFetch<ConversationListResponse>(
       `/api/v1/messages/conversations?limit=${limit}`,
       { auth: true },
@@ -791,18 +792,109 @@ export const messagesApi = {
       auth: true,
     }),
 
+  createGroup: (
+    name: string,
+    memberUsernames: string[],
+  ): Promise<ConversationListResponse["conversations"][number]> =>
+    apiFetch("/api/v1/messages/groups", {
+      method: "POST",
+      body: { name, member_usernames: memberUsernames },
+      auth: true,
+    }),
+
+  conversationThread: (
+    conversationId: string,
+    limit = 80,
+  ): Promise<ConversationThreadResponse> =>
+    apiFetch<ConversationThreadResponse>(
+      `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}?limit=${limit}`,
+      { auth: true },
+    ),
+
+  sendToConversation: (
+    conversationId: string,
+    input: {
+      body?: string;
+      message_type?: "text" | "image" | "video";
+      media_url?: string;
+      duration_sec?: number;
+    },
+  ): Promise<DirectMessage> =>
+    apiFetch<DirectMessage>(
+      `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}`,
+      { method: "POST", body: input, auth: true },
+    ),
+
+  addGroupMember: (
+    conversationId: string,
+    username: string,
+  ): Promise<{ status: string; username: string }> =>
+    apiFetch(`/api/v1/messages/groups/${encodeURIComponent(conversationId)}/members`, {
+      method: "POST",
+      body: { username },
+      auth: true,
+    }),
+
   threadWith: (username: string, limit = 60): Promise<ConversationThreadResponse> =>
     apiFetch<ConversationThreadResponse>(
       `/api/v1/messages/with/${encodeURIComponent(username)}?limit=${limit}`,
       { auth: true },
     ),
 
-  sendTo: (username: string, body: string): Promise<DirectMessage> =>
-    apiFetch<DirectMessage>(
+  sendTo: (
+    username: string,
+    bodyOrInput:
+      | string
+      | {
+          body?: string;
+          message_type?: "text" | "image" | "video";
+          media_url?: string;
+          duration_sec?: number;
+        },
+  ): Promise<DirectMessage> => {
+    const payload =
+      typeof bodyOrInput === "string" ? { body: bodyOrInput } : bodyOrInput;
+    return apiFetch<DirectMessage>(
       `/api/v1/messages/with/${encodeURIComponent(username)}`,
-      { method: "POST", body: { body }, auth: true },
-    ),
+      { method: "POST", body: payload, auth: true },
+    );
+  },
 };
+
+export const mediaApi = {
+  async presignAndUpload(
+    file: File,
+    durationSec?: number,
+  ): Promise<{ media_url: string; message_type: "image" | "video" }> {
+    const presign = await apiFetch<MediaPresignResponse>("/api/v1/media/presign", {
+      method: "POST",
+      body: {
+        filename: file.name,
+        content_type: file.type,
+        size_bytes: file.size,
+        duration_sec: durationSec ?? null,
+      },
+      auth: true,
+    });
+
+    const uploadRes = await fetch(presign.upload_url, {
+      method: "PUT",
+      headers: { "Content-Type": file.type },
+      body: file,
+    });
+    if (!uploadRes.ok) {
+      throw new Error("Failed to upload media to S3");
+    }
+    return { media_url: presign.media_url, message_type: presign.message_type };
+  },
+};
+
+export function getChatWebSocketUrl(): string | null {
+  const token = getAccessToken();
+  if (!token) return null;
+  const wsBase = API_BASE.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
+  return `${wsBase}/api/v1/ws/chat?token=${encodeURIComponent(token)}`;
+}
 
 export const socialApi = {
   search: (q: string, limit = 5): Promise<GlobalSearchResponse> =>

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api.routes import admin, auth, brokers, leaderboard, messages, pnl, social, upi, users
+from app.api.routes import admin, auth, brokers, leaderboard, media, messages, pnl, social, upi, users
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine, init_models
 from app.core.rate_limit import RateLimitMiddleware
@@ -172,5 +172,5 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "database": database, "environment": settings.environment}
 
 
-for router_module in (auth, brokers, pnl, upi, leaderboard, users, admin, messages, social):
+for router_module in (auth, brokers, pnl, upi, leaderboard, users, admin, messages, social, media):
     app.include_router(router_module.router, prefix=settings.api_prefix)
