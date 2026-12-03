@@ -10,6 +10,8 @@ import {
   EditBanner,
   EmojiPickerPopover,
   MediaPreviewScreen,
+  mergeLatestMessages,
+  prependOlderMessages,
   ReplyBanner,
   ResizeHandles,
   stageChatMedia,
@@ -98,7 +100,10 @@ export function MessagesPanel({
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [loadedThreadKey, setLoadedThreadKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
+  const skipNextAutoScrollRef = useRef(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -149,11 +154,12 @@ export function MessagesPanel({
     if (!isAuthenticated || !key) return;
     let cancelled = false;
 
+    let isInitial = true;
     async function loadThread() {
       try {
         const res = effectiveConvId
-          ? await messagesApi.conversationThread(effectiveConvId)
-          : await messagesApi.threadWith(selectedUsername!);
+          ? await messagesApi.conversationThread(effectiveConvId, 40)
+          : await messagesApi.threadWith(selectedUsername!, 40);
         if (!cancelled) {
           setActiveConvId(res.conversation_id);
           setLoadedThreadKey(key);
@@ -164,7 +170,13 @@ export function MessagesPanel({
           setThreadMembers(res.members ?? []);
           setThreadOnline(Boolean(res.is_online));
           setThreadLastSeen(res.last_seen_at ?? null);
-          setMessages(res.messages);
+          if (isInitial) {
+            setMessages(res.messages);
+            setHasMore(Boolean(res.has_more));
+            isInitial = false;
+          } else {
+            setMessages((prev) => mergeLatestMessages(prev, res.messages));
+          }
           void loadConversations();
         }
       } catch {
@@ -236,11 +248,41 @@ export function MessagesPanel({
   }, [isAuthenticated, activeConvId, user?.user_id, loadConversations]);
 
   useEffect(() => {
+    if (skipNextAutoScrollRef.current) {
+      skipNextAutoScrollRef.current = false;
+      return;
+    }
     const el = messagesListRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
   }, [messages.length, effectiveConvId, selectedUsername]);
+
+  async function loadOlderMessages() {
+    const oldest = messages[0];
+    const el = messagesListRef.current;
+    if (!oldest || !hasMore || loadingOlder || !el) return;
+    setLoadingOlder(true);
+    const prevHeight = el.scrollHeight;
+    try {
+      const res = effectiveConvId
+        ? await messagesApi.conversationThread(effectiveConvId, 40, oldest.created_at)
+        : await messagesApi.threadWith(selectedUsername!, 40, oldest.created_at);
+      skipNextAutoScrollRef.current = true;
+      setMessages((prev) => prependOlderMessages(prev, res.messages));
+      setHasMore(Boolean(res.has_more));
+      requestAnimationFrame(() => {
+        if (messagesListRef.current) {
+          messagesListRef.current.scrollTop =
+            messagesListRef.current.scrollHeight - prevHeight;
+        }
+      });
+    } catch {
+      // Ignore
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   useEffect(() => {
     if (!expanded) return;
@@ -723,8 +765,18 @@ export function MessagesPanel({
           )}
           <div
             ref={messagesListRef}
+            onScroll={(e) => {
+              if (e.currentTarget.scrollTop < 48 && hasMore && !loadingOlder) {
+                void loadOlderMessages();
+              }
+            }}
             className="flex-1 overflow-y-auto bg-surface-alt/50 p-3.5 space-y-2.5"
           >
+            {loadingOlder && (
+              <p className="py-1 text-center text-[11px] text-muted">
+                Loading older messages...
+              </p>
+            )}
             {(threadLoading && messages.length === 0) || isStaleThread ? (
               <p className="py-8 text-center text-[12px] text-muted">
                 Loading messages...

@@ -646,6 +646,7 @@ class ConversationThreadResponse(BaseModel):
     members: list[GroupMemberOut] = Field(default_factory=list)
     is_online: bool = False
     last_seen_at: UtcDateTime | None = None
+    has_more: bool = False
     messages: list[DirectMessageOut]
 
 

@@ -8,6 +8,8 @@ import {
   EditBanner,
   EmojiPickerPopover,
   MediaPreviewScreen,
+  mergeLatestMessages,
+  prependOlderMessages,
   ReplyBanner,
   ResizeHandles,
   stageChatMedia,
@@ -50,6 +52,9 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [loadedPeer, setLoadedPeer] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const skipNextAutoScrollRef = useRef(false);
   const [isOnline, setIsOnline] = useState(false);
   const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,6 +72,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
 
   useEffect(() => {
     let cancelled = false;
+    let isInitial = true;
     async function load() {
       if (!isAuthenticated) {
         try {
@@ -81,11 +87,17 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         return;
       }
       try {
-        const res = await messagesApi.threadWith(peer.username);
+        const res = await messagesApi.threadWith(peer.username, 40);
         if (!cancelled) {
           setConversationId(res.conversation_id);
           setLoadedPeer(peer.username);
-          setMessages(res.messages);
+          if (isInitial) {
+            setMessages(res.messages);
+            setHasMore(Boolean(res.has_more));
+            isInitial = false;
+          } else {
+            setMessages((prev) => mergeLatestMessages(prev, res.messages));
+          }
           setIsOnline(Boolean(res.is_online));
           setLastSeenAt(res.last_seen_at ?? null);
           setError(null);
@@ -156,11 +168,39 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   }, [isAuthenticated, conversationId, user?.user_id]);
 
   useEffect(() => {
+    if (skipNextAutoScrollRef.current) {
+      skipNextAutoScrollRef.current = false;
+      return;
+    }
     const el = messagesListRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
   }, [messages.length, peer.username]);
+
+  async function loadOlderMessages() {
+    const oldest = messages[0];
+    const el = messagesListRef.current;
+    if (!oldest || !hasMore || loadingOlder || !el) return;
+    setLoadingOlder(true);
+    const prevHeight = el.scrollHeight;
+    try {
+      const res = await messagesApi.threadWith(peer.username, 40, oldest.created_at);
+      skipNextAutoScrollRef.current = true;
+      setMessages((prev) => prependOlderMessages(prev, res.messages));
+      setHasMore(Boolean(res.has_more));
+      requestAnimationFrame(() => {
+        if (messagesListRef.current) {
+          messagesListRef.current.scrollTop =
+            messagesListRef.current.scrollHeight - prevHeight;
+        }
+      });
+    } catch {
+      // Ignore
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   useEffect(() => {
     const url = stagedMedia?.previewUrl;
@@ -398,8 +438,18 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           )}
           <div
             ref={messagesListRef}
+            onScroll={(e) => {
+              if (e.currentTarget.scrollTop < 48 && hasMore && !loadingOlder) {
+                void loadOlderMessages();
+              }
+            }}
             className="flex flex-1 flex-col gap-2.5 overflow-y-auto bg-surface-alt/50 p-3.5"
           >
+            {loadingOlder && (
+              <p className="py-1 text-center text-[11px] text-muted">
+                Loading older messages...
+              </p>
+            )}
             {loading || loadedPeer !== peer.username ? (
               <div className="flex flex-1 items-center justify-center text-[12.5px] text-muted">
                 Loading conversation...

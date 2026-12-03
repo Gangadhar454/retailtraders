@@ -348,6 +348,7 @@ export interface ConversationThreadResponse {
   members?: GroupMember[];
   is_online?: boolean;
   last_seen_at?: string | null;
+  has_more?: boolean;
   messages: DirectMessage[];
 }
 

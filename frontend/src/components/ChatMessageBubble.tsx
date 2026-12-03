@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { mediaApi } from "@/lib/api";
 import type { DirectMessage } from "@/lib/types";
@@ -284,19 +285,138 @@ export function ChatMessageBubble({
         </div>
       </div>
 
-      {lightboxOpen && message.media_url && (
-        <div
-          onClick={() => setLightboxOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+      {lightboxOpen && message.media_url && typeof document !== "undefined" &&
+        createPortal(
+          <ImageLightboxModal
             src={message.media_url}
             alt={message.body || "Shared image"}
-            className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
-          />
+            onClose={() => setLightboxOpen(false)}
+          />,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+function ImageLightboxModal({
+  src,
+  alt,
+  onClose,
+}: {
+  src: string;
+  alt: string;
+  onClose: () => void;
+}) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  function setZoomClamped(next: number) {
+    const clamped = Math.min(4, Math.max(1, Number(next.toFixed(2))));
+    setZoom(clamped);
+    if (clamped === 1) setPan({ x: 0, y: 0 });
+  }
+
+  return (
+    <div
+      onClick={onClose}
+      onWheel={(e) => {
+        e.preventDefault();
+        setZoomClamped(zoom + (e.deltaY < 0 ? 0.25 : -0.25));
+      }}
+      className="fixed inset-0 z-[120] flex flex-col bg-black/90 backdrop-blur-xs select-none"
+    >
+      {/* Top Toolbar */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex items-center justify-between px-4 py-3 text-white"
+      >
+        <span className="truncate text-[12.5px] text-white/80 max-w-md">
+          {alt}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setZoomClamped(zoom - 0.5)}
+            disabled={zoom <= 1}
+            title="Zoom out"
+            className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-base font-bold hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+          >
+            &minus;
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomClamped(1)}
+            title="Reset zoom"
+            className="rounded-lg bg-white/10 px-2.5 py-1 text-[12px] font-semibold hover:bg-white/20 cursor-pointer"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomClamped(zoom + 0.5)}
+            disabled={zoom >= 4}
+            title="Zoom in"
+            className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-base font-bold hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close image"
+            className="ml-2 grid h-8 w-8 place-items-center rounded-lg bg-white/15 text-sm font-bold hover:bg-white/25 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
-      )}
+      </div>
+
+      {/* Image Canvas */}
+      <div className="flex flex-1 items-center justify-center overflow-hidden p-4">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt={alt}
+          draggable={false}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            setZoomClamped(zoom > 1 ? 1 : 2);
+          }}
+          onPointerDown={(e) => {
+            if (zoom <= 1) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+          }}
+          onPointerMove={(e) => {
+            if (!dragRef.current || zoom <= 1) return;
+            setPan({
+              x: dragRef.current.px + (e.clientX - dragRef.current.x),
+              y: dragRef.current.py + (e.clientY - dragRef.current.y),
+            });
+          }}
+          onPointerUp={() => {
+            dragRef.current = null;
+          }}
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          }}
+          className={`max-h-[85vh] max-w-[92vw] rounded-xl object-contain shadow-2xl transition-transform duration-75 ${
+            zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"
+          }`}
+        />
+      </div>
     </div>
   );
 }

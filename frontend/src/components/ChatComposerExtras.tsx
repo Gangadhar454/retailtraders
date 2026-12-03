@@ -431,3 +431,25 @@ export function ResizeHandles({
     </>
   );
 }
+
+export function mergeLatestMessages(
+  prev: DirectMessage[],
+  incoming: DirectMessage[],
+): DirectMessage[] {
+  if (prev.length === 0) return incoming;
+  const incomingMap = new Map(incoming.map((m) => [m.message_id, m]));
+  const updated = prev.map((m) => incomingMap.get(m.message_id) ?? m);
+  const existingIds = new Set(prev.map((m) => m.message_id));
+  const appended = incoming.filter((m) => !existingIds.has(m.message_id));
+  return appended.length > 0 ? [...updated, ...appended] : updated;
+}
+
+export function prependOlderMessages(
+  prev: DirectMessage[],
+  older: DirectMessage[],
+): DirectMessage[] {
+  if (older.length === 0) return prev;
+  const existingIds = new Set(prev.map((m) => m.message_id));
+  const uniqueOlder = older.filter((m) => !existingIds.has(m.message_id));
+  return uniqueOlder.length > 0 ? [...uniqueOlder, ...prev] : prev;
+}

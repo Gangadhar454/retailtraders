@@ -811,12 +811,16 @@ export const messagesApi = {
 
   conversationThread: (
     conversationId: string,
-    limit = 80,
-  ): Promise<ConversationThreadResponse> =>
-    apiFetch<ConversationThreadResponse>(
-      `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}?limit=${limit}`,
+    limit = 40,
+    before?: string,
+  ): Promise<ConversationThreadResponse> => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (before) qs.set("before", before);
+    return apiFetch<ConversationThreadResponse>(
+      `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}?${qs.toString()}`,
       { auth: true },
-    ),
+    );
+  },
 
   sendToConversation: (
     conversationId: string,
@@ -859,11 +863,18 @@ export const messagesApi = {
       auth: true,
     }),
 
-  threadWith: (username: string, limit = 60): Promise<ConversationThreadResponse> =>
-    apiFetch<ConversationThreadResponse>(
-      `/api/v1/messages/with/${encodeURIComponent(username)}?limit=${limit}`,
+  threadWith: (
+    username: string,
+    limit = 40,
+    before?: string,
+  ): Promise<ConversationThreadResponse> => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (before) qs.set("before", before);
+    return apiFetch<ConversationThreadResponse>(
+      `/api/v1/messages/with/${encodeURIComponent(username)}?${qs.toString()}`,
       { auth: true },
-    ),
+    );
+  },
 
   sendTo: (
     username: string,

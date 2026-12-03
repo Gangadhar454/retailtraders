@@ -326,7 +326,20 @@ export function ProfileView({ username }: { username: string }) {
           </div>
 
           <div className="text-right">
-            <p className="eyebrow">Today</p>
+            <p className="eyebrow">
+              {(() => {
+                if (!today?.date) return "Today";
+                const d = new Date(today.date);
+                const now = new Date();
+                const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+                const yesterday = new Date(now.getTime() - 86_400_000);
+                const yestStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
+                const postStr = today.date.slice(0, 10);
+                if (postStr === todayStr) return "Today";
+                if (postStr === yestStr) return "Yesterday";
+                return `Latest · ${formatDateLong(d.toISOString())}`;
+              })()}
+            </p>
             <AnimatedNumber
               value={today?.net_pnl ?? 0}
               signed

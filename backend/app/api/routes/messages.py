@@ -49,6 +49,29 @@ def _ordered_pair(a: uuid.UUID, b: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
     return (a, b) if str(a) < str(b) else (b, a)
 
 
+async def _fetch_messages_page(
+    db: DbSession,
+    conversation_id: uuid.UUID,
+    limit: int,
+    before: datetime | None = None,
+) -> tuple[list[DirectMessage], bool]:
+    """Fetch the newest `limit` messages (optionally before `before`) in chronological order."""
+    stmt = (
+        select(DirectMessage)
+        .options(selectinload(DirectMessage.sender))
+        .where(DirectMessage.conversation_id == conversation_id)
+    )
+    if before is not None:
+        stmt = stmt.where(DirectMessage.created_at < before)
+    rows = (
+        await db.scalars(
+            stmt.order_by(DirectMessage.created_at.desc()).limit(limit + 1)
+        )
+    ).all()
+    has_more = len(rows) > limit
+    return list(reversed(rows[:limit])), has_more
+
+
 def _msg_out(m: DirectMessage, sender: User | None = None) -> DirectMessageOut:
     s = sender or getattr(m, "sender", None)
     return DirectMessageOut(
@@ -337,7 +360,8 @@ async def get_conversation_thread(
     conversation_id: uuid.UUID,
     db: DbSession,
     current_user: CurrentUser,
-    limit: int = Query(default=80, ge=1, le=200),
+    limit: int = Query(default=40, ge=1, le=200),
+    before: datetime | None = Query(default=None),
 ) -> ConversationThreadResponse:
     """Fetch messages and members for either a DM or a Group conversation."""
     conv, _ = await _get_conv_and_authorize(db, conversation_id, current_user.user_id)
@@ -375,15 +399,7 @@ async def get_conversation_thread(
                 )
     await db.commit()
 
-    msgs = (
-        await db.scalars(
-            select(DirectMessage)
-            .options(selectinload(DirectMessage.sender))
-            .where(DirectMessage.conversation_id == conv.conversation_id)
-            .order_by(DirectMessage.created_at.asc())
-            .limit(limit)
-        )
-    ).all()
+    msgs, has_more = await _fetch_messages_page(db, conv.conversation_id, limit, before)
 
     if conv.type == "group":
         member_ids = [m.user_id for m in conv.members]
@@ -407,6 +423,7 @@ async def get_conversation_thread(
             avatar_url=conv.avatar_url,
             members=members_out,
             is_online=any_online,
+            has_more=has_more,
             messages=[_msg_out(m) for m in msgs],
         )
 
@@ -420,6 +437,7 @@ async def get_conversation_thread(
         peer=_public(peer) if peer else None,
         is_online=is_on,
         last_seen_at=last_seen,
+        has_more=has_more,
         messages=[_msg_out(m) for m in msgs],
     )
 
@@ -553,7 +571,8 @@ async def get_thread_with_user(
     username: str,
     db: DbSession,
     current_user: CurrentUser,
-    limit: int = Query(default=60, ge=1, le=200),
+    limit: int = Query(default=40, ge=1, le=200),
+    before: datetime | None = Query(default=None),
 ) -> ConversationThreadResponse:
     """Fetch or create a DM conversation with `username` and mark incoming messages read."""
     peer = await user_by_username(db, username)
@@ -593,15 +612,7 @@ async def get_thread_with_user(
             },
         )
 
-    msgs = (
-        await db.scalars(
-            select(DirectMessage)
-            .options(selectinload(DirectMessage.sender))
-            .where(DirectMessage.conversation_id == conv.conversation_id)
-            .order_by(DirectMessage.created_at.asc())
-            .limit(limit)
-        )
-    ).all()
+    msgs, has_more = await _fetch_messages_page(db, conv.conversation_id, limit, before)
 
     is_on, last_seen = await get_presence(peer.user_id)
 
@@ -613,6 +624,7 @@ async def get_thread_with_user(
         peer=_public(peer),
         is_online=is_on,
         last_seen_at=last_seen,
+        has_more=has_more,
         messages=[_msg_out(m) for m in msgs],
     )
 
