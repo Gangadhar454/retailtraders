@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { useAuth } from "@/components/AuthProvider";
+import { AvatarCropModal } from "@/components/AvatarCropModal";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
-import { ApiError, authApi } from "@/lib/api";
+import { ApiError, authApi, mediaApi } from "@/lib/api";
 import { updateUserCardCache } from "@/components/UserHoverCard";
 import type { CurrentUser } from "@/lib/types";
 
@@ -23,7 +24,11 @@ export function EditProfileModal({
   const { user, refresh } = useAuth();
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [busy, setBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<{
     kind: "ok" | "error";
     text: string;
@@ -31,22 +36,28 @@ export function EditProfileModal({
 
   // Sync state when opened or user changes
   useEffect(() => {
-    if (open && user) {
+    if (!open || !user) return;
+    const t = setTimeout(() => {
       setDisplayName(user.display_name || "");
       setBio(user.bio || "");
+      setAvatarUrl(user.avatar_url ?? null);
       setMessage(null);
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, [open, user]);
 
   // Close on Escape key
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") handleClose();
+      if (e.key === "Escape") {
+        setMessage(null);
+        onClose();
+      }
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, onClose]);
 
   function handleClose() {
     setMessage(null);
@@ -74,6 +85,7 @@ export function EditProfileModal({
       const updatedUser = await authApi.updateProfile({
         display_name: cleanName,
         bio: cleanBio.length > 0 ? cleanBio : null,
+        avatar_url: avatarUrl,
       });
 
       // Update in-memory hover card cache for instant sync
@@ -81,6 +93,7 @@ export function EditProfileModal({
         ...prev,
         display_name: cleanName,
         bio: cleanBio.length > 0 ? cleanBio : null,
+        avatar_url: avatarUrl,
       }));
 
       // Broadcast profile update event across active components
@@ -168,15 +181,24 @@ export function EditProfileModal({
           <form onSubmit={onSubmit} className="mt-5 space-y-4">
             {/* Avatar & Username Preview */}
             <div className="flex items-center gap-3.5 rounded-lg border border-line/60 bg-surface-alt/70 p-3">
-              <span
-                className="grid h-12 w-12 shrink-0 place-items-center rounded-lg text-base font-bold shadow-2xs"
-                style={{
-                  background: avatarTint(seed),
-                  color: avatarInk(seed),
-                }}
-              >
-                {initials(displayName || user.display_name)}
-              </span>
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={displayName || user.display_name}
+                  className="h-12 w-12 shrink-0 rounded-lg object-cover shadow-2xs"
+                />
+              ) : (
+                <span
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-lg text-base font-bold shadow-2xs"
+                  style={{
+                    background: avatarTint(seed),
+                    color: avatarInk(seed),
+                  }}
+                >
+                  {initials(displayName || user.display_name)}
+                </span>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-semibold text-foreground truncate">
                   {displayName || user.display_name}
@@ -185,9 +207,31 @@ export function EditProfileModal({
                   @{user.username}
                 </p>
               </div>
-              <span className="rounded bg-surface-sunken border border-line px-2 py-0.5 text-[11px] font-medium text-muted">
-                Trader Handle
-              </span>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+                    setMessage({ kind: "error", text: "Please choose an image under 10 MB." });
+                    return;
+                  }
+                  setMessage(null);
+                  setCropFile(file);
+                }}
+              />
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={() => avatarInputRef.current?.click()}
+                className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-brand/50 cursor-pointer"
+              >
+                {uploadingAvatar ? "Uploading..." : avatarUrl ? "Change Photo" : "Add Photo"}
+              </button>
             </div>
 
             {/* Display Name Field */}
@@ -284,6 +328,27 @@ export function EditProfileModal({
           </form>
         </motion.div>
       </div>
+      <AvatarCropModal
+        file={cropFile}
+        title="Adjust Profile Photo"
+        onCancel={() => setCropFile(null)}
+        onConfirm={async (croppedFile) => {
+          setUploadingAvatar(true);
+          setMessage(null);
+          try {
+            const up = await mediaApi.presignAndUpload(croppedFile);
+            setAvatarUrl(up.media_url);
+            setCropFile(null);
+          } catch (err) {
+            setMessage({
+              kind: "error",
+              text: err instanceof Error ? err.message : "Failed to upload photo.",
+            });
+          } finally {
+            setUploadingAvatar(false);
+          }
+        }}
+      />
     </AnimatePresence>
   );
 }

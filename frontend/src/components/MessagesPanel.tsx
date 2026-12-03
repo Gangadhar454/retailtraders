@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
+import { AvatarCropModal } from "@/components/AvatarCropModal";
 import {
   EditBanner,
   EmojiPickerPopover,
@@ -87,23 +88,29 @@ export function MessagesPanel({
 
   const [threadType, setThreadType] = useState<"dm" | "group">("dm");
   const [threadTitle, setThreadTitle] = useState<string | null>(null);
+  const [threadAvatar, setThreadAvatar] = useState<string | null>(null);
   const [threadPeer, setThreadPeer] = useState<PublicUser | null>(null);
   const [threadMembers, setThreadMembers] = useState<GroupMember[]>([]);
   const [threadOnline, setThreadOnline] = useState(false);
   const [threadLastSeen, setThreadLastSeen] = useState<string | null>(null);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [loadedThreadKey, setLoadedThreadKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingGroupAvatar, setUploadingGroupAvatar] = useState(false);
+  const [groupCropFile, setGroupCropFile] = useState<File | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
   const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const groupAvatarInputRef = useRef<HTMLInputElement>(null);
+  const messagesListRef = useRef<HTMLDivElement>(null);
 
   const loadConversations = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -124,7 +131,9 @@ export function MessagesPanel({
     (async () => {
       if (!cancelled) await loadConversations();
     })();
-    const interval = setInterval(() => void loadConversations(), 15_000);
+    const interval = setInterval(() => {
+      if (!document.hidden) void loadConversations();
+    }, 30_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -133,7 +142,8 @@ export function MessagesPanel({
 
   // Load selected thread (by conversationId OR username)
   useEffect(() => {
-    if (!isAuthenticated || (!effectiveConvId && !selectedUsername)) return;
+    const key = effectiveConvId || selectedUsername || null;
+    if (!isAuthenticated || !key) return;
     let cancelled = false;
 
     async function loadThread() {
@@ -143,8 +153,10 @@ export function MessagesPanel({
           : await messagesApi.threadWith(selectedUsername!);
         if (!cancelled) {
           setActiveConvId(res.conversation_id);
+          setLoadedThreadKey(key);
           setThreadType(res.type === "group" ? "group" : "dm");
           setThreadTitle(res.name ?? res.peer?.display_name ?? null);
+          setThreadAvatar(res.avatar_url ?? res.peer?.avatar_url ?? null);
           setThreadPeer(res.peer ?? null);
           setThreadMembers(res.members ?? []);
           setThreadOnline(Boolean(res.is_online));
@@ -159,7 +171,9 @@ export function MessagesPanel({
       }
     }
     void loadThread();
-    const interval = setInterval(loadThread, 8_000);
+    const interval = setInterval(() => {
+      if (!document.hidden) void loadThread();
+    }, 25_000);
 
     return () => {
       cancelled = true;
@@ -219,8 +233,27 @@ export function MessagesPanel({
   }, [isAuthenticated, activeConvId, user?.user_id, loadConversations]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+    const el = messagesListRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length, effectiveConvId, selectedUsername]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setExpanded(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [expanded]);
+
+  useEffect(() => {
+    const url = stagedMedia?.previewUrl;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [stagedMedia]);
 
   function clearStagedMedia() {
     if (stagedMedia) {
@@ -316,6 +349,11 @@ export function MessagesPanel({
   function openConversation(c: ConversationPreview) {
     setMediaError(null);
     setReplyTo(null);
+    setEditingMessage(null);
+    setMessages([]);
+    setThreadTitle(c.name || c.peer?.display_name || null);
+    setThreadAvatar(c.avatar_url || c.peer?.avatar_url || null);
+    setThreadPeer(c.peer ?? null);
     setThreadLoading(true);
     setSelectedConvId(c.conversation_id);
     setInternalUsername(c.peer?.username ?? null);
@@ -326,12 +364,51 @@ export function MessagesPanel({
   function backToList() {
     setMediaError(null);
     setReplyTo(null);
+    setEditingMessage(null);
     clearStagedMedia();
+    setMessages([]);
+    setThreadTitle(null);
+    setThreadAvatar(null);
+    setThreadPeer(null);
+    setThreadMembers([]);
     setSelectedConvId(null);
     setInternalUsername(null);
     setActiveConvId(null);
     onSelectChat?.(null);
     onSelectConversation?.(null);
+  }
+
+  function handleGroupAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activeConvId) return;
+    if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+      setMediaError("Please choose an image under 10 MB.");
+      return;
+    }
+    setMediaError(null);
+    setGroupCropFile(file);
+  }
+
+  async function confirmGroupAvatarCrop(croppedFile: File) {
+    if (!activeConvId) return;
+    setUploadingGroupAvatar(true);
+    setMediaError(null);
+    try {
+      const uploaded = await mediaApi.presignAndUpload(croppedFile);
+      const updated = await messagesApi.updateGroup(activeConvId, {
+        avatar_url: uploaded.media_url,
+      });
+      setThreadAvatar(updated.avatar_url ?? uploaded.media_url);
+      setGroupCropFile(null);
+      void loadConversations();
+    } catch (err) {
+      setMediaError(
+        err instanceof Error ? err.message : "Could not update group photo.",
+      );
+    } finally {
+      setUploadingGroupAvatar(false);
+    }
   }
 
   const filteredConversations = conversations.filter((c) => {
@@ -345,18 +422,53 @@ export function MessagesPanel({
   const inActiveThread =
     isAuthenticated && Boolean(effectiveConvId || selectedUsername);
 
+  const currentThreadKey = effectiveConvId || selectedUsername || null;
+  const isStaleThread =
+    Boolean(currentThreadKey) && loadedThreadKey !== currentThreadKey;
+
   const onlineMembersCount = threadMembers.filter(
     (m) => m.is_online && m.user.user_id !== user?.user_id,
   ).length;
 
+  const expandIcon = expanded ? (
+    <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+      <path
+        d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+      <path
+        d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+
   return (
-    <section
-      className={`card flex flex-col overflow-hidden ${
-        inActiveThread
-          ? "h-[calc(100vh-16rem)] min-h-[360px] max-h-[540px]"
-          : "h-[calc(100vh-11rem)] min-h-[480px] max-h-[680px]"
-      }`}
-    >
+    <>
+      {expanded && (
+        <div
+          onClick={() => setExpanded(false)}
+          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-xs"
+        />
+      )}
+      <section
+        className={`card flex flex-col overflow-hidden ${
+          expanded
+            ? "fixed inset-4 z-50 m-auto max-w-4xl h-[calc(100vh-2rem)] shadow-2xl"
+            : inActiveThread
+              ? "h-[calc(100vh-16rem)] min-h-[360px] max-h-[540px]"
+              : "h-[calc(100vh-11rem)] min-h-[480px] max-h-[680px]"
+        }`}
+      >
       {/* Header */}
       {inActiveThread ? (
         <div className="flex items-center justify-between gap-2.5 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-3.5 py-3 text-white">
@@ -382,11 +494,47 @@ export function MessagesPanel({
 
             <div className="relative shrink-0">
               {threadType === "group" ? (
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-[#1D63ED] text-white ring-2 ring-white/25">
-                  <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
-                    <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
-                  </svg>
-                </span>
+                <>
+                  <input
+                    ref={groupAvatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleGroupAvatarChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingGroupAvatar}
+                    onClick={() => groupAvatarInputRef.current?.click()}
+                    title="Change group photo"
+                    className="group/avatar relative block cursor-pointer"
+                  >
+                    {threadAvatar ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={threadAvatar}
+                        alt={threadTitle || "Group"}
+                        className="h-8 w-8 rounded-full object-cover ring-2 ring-white/25"
+                      />
+                    ) : (
+                      <span className="grid h-8 w-8 place-items-center rounded-full bg-[#1D63ED] text-white ring-2 ring-white/25">
+                        <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
+                          <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+                        </svg>
+                      </span>
+                    )}
+                    <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-[10px] text-white opacity-0 transition-opacity group-hover/avatar:opacity-100">
+                      📷
+                    </span>
+                  </button>
+                </>
+              ) : threadAvatar || threadPeer?.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={threadAvatar || threadPeer?.avatar_url || ""}
+                  alt={threadPeer?.display_name || "Trader"}
+                  className="h-8 w-8 rounded-full object-cover ring-2 ring-white/25"
+                />
               ) : (
                 <span
                   className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold ring-2 ring-white/25"
@@ -440,6 +588,16 @@ export function MessagesPanel({
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            title={expanded ? "Shrink chat" : "Enlarge chat"}
+            aria-label={expanded ? "Shrink chat" : "Enlarge chat"}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
+          >
+            {expandIcon}
+          </button>
         </div>
       ) : (
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
@@ -489,6 +647,15 @@ export function MessagesPanel({
             >
               View all &rarr;
             </Link>
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              title={expanded ? "Shrink chat list" : "Enlarge chat list"}
+              aria-label={expanded ? "Shrink chat list" : "Enlarge chat list"}
+              className="grid h-7 w-7 place-items-center rounded-lg border border-line bg-surface-alt text-ink-soft hover:border-brand/40 hover:text-foreground transition-colors cursor-pointer"
+            >
+              {expandIcon}
+            </button>
           </div>
         </div>
       )}
@@ -508,17 +675,25 @@ export function MessagesPanel({
             </svg>
           </span>
           <h3 className="mt-3 text-[14px] font-bold text-foreground">
-            Trader Direct &amp; Group Chats
+            Trader Direct &amp; Group Messages
           </h3>
           <p className="mt-1 text-[12.5px] text-muted">
-            Sign in to chat with traders, join strategy groups, and share charts or 1-min video clips.
+            Explore trading communities, chat with traders, and share charts or 1-min video clips.
           </p>
-          <Link
-            href="/login"
-            className="mt-4 w-full rounded-xl bg-brand px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm hover:bg-brand-dark transition-colors"
-          >
-            Sign in to Chat
-          </Link>
+          <div className="mt-4 flex w-full flex-col gap-2">
+            <Link
+              href="/login"
+              className="w-full rounded-xl bg-brand px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm hover:bg-brand-dark transition-colors"
+            >
+              Sign in to Chat
+            </Link>
+            <Link
+              href="/community"
+              className="w-full rounded-xl border border-line bg-surface-alt px-4 py-2 text-[12.5px] font-semibold text-foreground hover:border-brand/40 transition-colors"
+            >
+              Explore Trading Communities
+            </Link>
+          </div>
         </div>
       ) : inActiveThread ? (
         /* Active Conversation Thread */
@@ -533,8 +708,11 @@ export function MessagesPanel({
               sending={sending || uploading}
             />
           )}
-          <div className="flex-1 overflow-y-auto bg-surface-alt/50 p-3.5 space-y-2.5">
-            {threadLoading && messages.length === 0 ? (
+          <div
+            ref={messagesListRef}
+            className="flex-1 overflow-y-auto bg-surface-alt/50 p-3.5 space-y-2.5"
+          >
+            {(threadLoading && messages.length === 0) || isStaleThread ? (
               <p className="py-8 text-center text-[12px] text-muted">
                 Loading messages...
               </p>
@@ -583,7 +761,6 @@ export function MessagesPanel({
                 );
               })
             )}
-            <div ref={bottomRef} />
           </div>
 
           {mediaError && (
@@ -715,15 +892,31 @@ export function MessagesPanel({
                   >
                     <div className="relative shrink-0">
                       {isGroup ? (
-                        <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-soft text-brand">
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="currentColor"
-                            className="h-4.5 w-4.5"
-                          >
-                            <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
-                          </svg>
-                        </span>
+                        c.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={c.avatar_url}
+                            alt={title}
+                            className="h-9 w-9 rounded-full object-cover"
+                          />
+                        ) : (
+                          <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-soft text-brand">
+                            <svg
+                              viewBox="0 0 24 24"
+                              fill="currentColor"
+                              className="h-4.5 w-4.5"
+                            >
+                              <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+                            </svg>
+                          </span>
+                        )
+                      ) : c.peer?.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={c.peer.avatar_url}
+                          alt={title}
+                          className="h-9 w-9 rounded-full object-cover"
+                        />
                       ) : (
                         <span
                           className="grid h-9 w-9 place-items-center rounded-full text-[11px] font-bold"
@@ -844,6 +1037,13 @@ export function MessagesPanel({
           openConversation(group);
         }}
       />
-    </section>
+      <AvatarCropModal
+        file={groupCropFile}
+        title="Adjust Group Photo"
+        onCancel={() => setGroupCropFile(null)}
+        onConfirm={confirmGroupAvatarCrop}
+      />
+      </section>
+    </>
   );
 }

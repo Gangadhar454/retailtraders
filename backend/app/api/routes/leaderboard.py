@@ -51,6 +51,7 @@ def _public(user: User) -> PublicUser:
         username=user.username,
         bio=user.bio,
         avatar_seed=user.avatar_seed,
+        avatar_url=user.avatar_url,
         created_at=user.created_at,
         is_verified_publisher=has_verified_publish,
     )

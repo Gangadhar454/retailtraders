@@ -95,15 +95,24 @@ export default function SettingsPage() {
         <section className="card p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-4">
-              <span
-                className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-lg font-bold shadow-2xs"
-                style={{
-                  background: avatarTint(seed),
-                  color: avatarInk(seed),
-                }}
-              >
-                {initials(user.display_name)}
-              </span>
+              {user.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={user.avatar_url}
+                  alt={user.display_name}
+                  className="h-14 w-14 shrink-0 rounded-xl object-cover shadow-2xs"
+                />
+              ) : (
+                <span
+                  className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-lg font-bold shadow-2xs"
+                  style={{
+                    background: avatarTint(seed),
+                    color: avatarInk(seed),
+                  }}
+                >
+                  {initials(user.display_name)}
+                </span>
+              )}
 
               <div>
                 <div className="flex items-center gap-2 flex-wrap">

@@ -47,6 +47,7 @@ const QUICK_STARTERS = [
 export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   const { user, isAuthenticated } = useAuth();
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [loadedPeer, setLoadedPeer] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [isOnline, setIsOnline] = useState(false);
   const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
@@ -57,8 +58,9 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
   const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesListRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -80,6 +82,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         const res = await messagesApi.threadWith(peer.username);
         if (!cancelled) {
           setConversationId(res.conversation_id);
+          setLoadedPeer(peer.username);
           setMessages(res.messages);
           setIsOnline(Boolean(res.is_online));
           setLastSeenAt(res.last_seen_at ?? null);
@@ -92,7 +95,9 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
       }
     }
     void load();
-    const interval = setInterval(load, 8_000);
+    const interval = setInterval(() => {
+      if (!document.hidden) void load();
+    }, 25_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -149,8 +154,18 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   }, [isAuthenticated, conversationId, user?.user_id]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+    const el = messagesListRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length, peer.username]);
+
+  useEffect(() => {
+    const url = stagedMedia?.previewUrl;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [stagedMedia]);
 
   function clearStagedMedia() {
     if (stagedMedia) {
@@ -241,20 +256,33 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   }
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex w-[calc(100vw-2rem)] max-w-[370px] flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl">
+    <div
+      className={`fixed bottom-5 right-5 z-50 flex w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl transition-all ${
+        expanded ? "max-w-[560px]" : "max-w-[370px]"
+      }`}
+    >
       {/* Person Header (1-on-1 DM style) */}
       <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-4 py-3 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
-            <span
-              className="grid h-9 w-9 place-items-center rounded-full text-[12px] font-bold ring-2 ring-white/25"
-              style={{
-                background: avatarTint(peer.avatar_seed || peer.username),
-                color: avatarInk(peer.avatar_seed || peer.username),
-              }}
-            >
-              {initials(peer.display_name)}
-            </span>
+            {peer.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={peer.avatar_url}
+                alt={peer.display_name}
+                className="h-9 w-9 rounded-full object-cover ring-2 ring-white/25"
+              />
+            ) : (
+              <span
+                className="grid h-9 w-9 place-items-center rounded-full text-[12px] font-bold ring-2 ring-white/25"
+                style={{
+                  background: avatarTint(peer.avatar_seed || peer.username),
+                  color: avatarInk(peer.avatar_seed || peer.username),
+                }}
+              >
+                {initials(peer.display_name)}
+              </span>
+            )}
             {isOnline && (
               <span
                 title="Online"
@@ -277,21 +305,52 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close chat"
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 cursor-pointer"
-        >
-          <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
-            <path
-              d="M6 6l12 12M18 6L6 18"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            title={expanded ? "Shrink chat" : "Enlarge chat"}
+            aria-label={expanded ? "Shrink chat" : "Enlarge chat"}
+            className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 cursor-pointer"
+          >
+            {expanded ? (
+              <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+                <path
+                  d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+                <path
+                  d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close chat"
+            className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 cursor-pointer"
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+              <path
+                d="M6 6l12 12M18 6L6 18"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Chat Body */}
@@ -322,8 +381,13 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               sending={sending || uploading}
             />
           )}
-          <div className="flex h-80 flex-col gap-2.5 overflow-y-auto bg-surface-alt/50 p-3.5">
-            {loading ? (
+          <div
+            ref={messagesListRef}
+            className={`flex flex-col gap-2.5 overflow-y-auto bg-surface-alt/50 p-3.5 ${
+              expanded ? "h-[60vh] max-h-[540px]" : "h-80"
+            }`}
+          >
+            {loading || loadedPeer !== peer.username ? (
               <div className="flex flex-1 items-center justify-center text-[12.5px] text-muted">
                 Loading conversation...
               </div>
@@ -384,7 +448,6 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
                 );
               })
             )}
-            <div ref={bottomRef} />
           </div>
 
           {error && (

@@ -6,6 +6,7 @@ export interface PublicUser {
   username: string;
   bio: string | null;
   avatar_seed: string;
+  avatar_url?: string | null;
   created_at: string;
   is_verified_publisher: boolean;
 }
@@ -340,6 +341,7 @@ export interface ConversationThreadResponse {
   conversation_id: string;
   type?: "dm" | "group";
   name?: string | null;
+  avatar_url?: string | null;
   peer?: PublicUser | null;
   members?: GroupMember[];
   is_online?: boolean;
@@ -357,6 +359,7 @@ export interface MediaPresignResponse {
 export interface CommunityGroup {
   conversation_id: string;
   name: string;
+  avatar_url?: string | null;
   member_count: number;
 }
 
@@ -364,6 +367,7 @@ export interface CommunityItem {
   community_id: string;
   name: string;
   description: string | null;
+  avatar_url?: string | null;
   member_count: number;
   is_member: boolean;
   is_admin: boolean;

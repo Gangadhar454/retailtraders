@@ -498,6 +498,7 @@ class Community(Base):
     )
     name: Mapped[str] = mapped_column(String(80), index=True)
     description: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
     )

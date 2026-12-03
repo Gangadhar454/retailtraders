@@ -5,9 +5,10 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { useAuth } from "@/components/AuthProvider";
+import { AvatarCropModal } from "@/components/AvatarCropModal";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { communitiesApi, publicApi, socialApi } from "@/lib/api";
+import { communitiesApi, mediaApi, publicApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, formatINR, initials, pnlTone } from "@/lib/format";
 import type { CommunityItem, LeaderboardEntry, PublicUser } from "@/lib/types";
 
@@ -35,6 +36,12 @@ function CommunityContent() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
+  const [newCommAvatar, setNewCommAvatar] = useState<string | null>(null);
+  const [commCropTarget, setCommCropTarget] = useState<{
+    communityId: string | null;
+    file: File;
+  } | null>(null);
+  const [uploadingCommAvatar, setUploadingCommAvatar] = useState(false);
   const [creatingCommunity, setCreatingCommunity] = useState(false);
   const [addingGroupFor, setAddingGroupFor] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState("");
@@ -85,10 +92,15 @@ function CommunityContent() {
     setCreatingCommunity(true);
     setCommunityError(null);
     try {
-      const created = await communitiesApi.create(name, newDesc.trim() || undefined);
+      const created = await communitiesApi.create(
+        name,
+        newDesc.trim() || undefined,
+        newCommAvatar,
+      );
       setCommunities((prev) => [created, ...prev]);
       setNewName("");
       setNewDesc("");
+      setNewCommAvatar(null);
       setCreateOpen(false);
       if (created.groups[0]) {
         setSelectedChat(null);
@@ -114,6 +126,46 @@ function CommunityContent() {
       setCommunityError(
         err instanceof Error ? err.message : "Please sign in to join communities.",
       );
+    }
+  }
+
+  function handleCommunityAvatarUpload(
+    communityId: string,
+    file: File,
+  ) {
+    if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+      setCommunityError("Please choose an image under 10 MB.");
+      return;
+    }
+    setCommunityError(null);
+    setCommCropTarget({ communityId, file });
+  }
+
+  async function confirmCommunityAvatarCrop(croppedFile: File) {
+    if (!commCropTarget) return;
+    setUploadingCommAvatar(true);
+    setCommunityError(null);
+    try {
+      const uploaded = await mediaApi.presignAndUpload(croppedFile);
+      if (commCropTarget.communityId === null) {
+        setNewCommAvatar(uploaded.media_url);
+      } else {
+        const updated = await communitiesApi.update(commCropTarget.communityId, {
+          avatar_url: uploaded.media_url,
+        });
+        setCommunities((prev) =>
+          prev.map((c) =>
+            c.community_id === commCropTarget.communityId ? updated : c,
+          ),
+        );
+      }
+      setCommCropTarget(null);
+    } catch (err) {
+      setCommunityError(
+        err instanceof Error ? err.message : "Could not update community photo.",
+      );
+    } finally {
+      setUploadingCommAvatar(false);
     }
   }
 
@@ -272,9 +324,49 @@ function CommunityContent() {
                   <div key={c.community_id} className="card overflow-hidden">
                     <div className="flex items-start justify-between gap-3 border-b border-line bg-surface-alt/40 px-4 py-3.5">
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-[14px] font-bold text-brand">
-                          {initials(c.name)}
-                        </span>
+                        {c.is_admin ? (
+                          <label
+                            title="Change community photo"
+                            className="group/cavatar relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-xl"
+                          >
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = "";
+                                if (f) void handleCommunityAvatarUpload(c.community_id, f);
+                              }}
+                            />
+                            {c.avatar_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={c.avatar_url}
+                                alt={c.name}
+                                className="h-10 w-10 object-cover"
+                              />
+                            ) : (
+                              <span className="grid h-10 w-10 place-items-center bg-brand/15 text-[14px] font-bold text-brand">
+                                {initials(c.name)}
+                              </span>
+                            )}
+                            <span className="absolute inset-0 grid place-items-center bg-black/45 text-[11px] text-white opacity-0 transition-opacity group-hover/cavatar:opacity-100">
+                              📷
+                            </span>
+                          </label>
+                        ) : c.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={c.avatar_url}
+                            alt={c.name}
+                            className="h-10 w-10 shrink-0 rounded-xl object-cover"
+                          />
+                        ) : (
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-[14px] font-bold text-brand">
+                            {initials(c.name)}
+                          </span>
+                        )}
                         <div className="min-w-0">
                           <h3 className="truncate text-[14px] font-bold text-foreground">
                             {c.name}
@@ -587,6 +679,44 @@ function CommunityContent() {
                 className="w-full rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] text-foreground focus:border-brand focus:outline-none"
               />
             </div>
+            <div>
+              <label className="block text-[12px] font-semibold text-foreground mb-1">
+                Community Photo (optional)
+              </label>
+              <div className="flex items-center gap-3">
+                {newCommAvatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={newCommAvatar}
+                    alt="Community preview"
+                    className="h-10 w-10 rounded-xl object-cover border border-line"
+                  />
+                ) : (
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand/15 text-[13px] font-bold text-brand">
+                    {initials(newName || "C")}
+                  </span>
+                )}
+                <label className="rounded-lg border border-line bg-surface-alt px-3 py-1.5 text-[12px] font-semibold text-foreground hover:border-brand/40 cursor-pointer">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!f) return;
+                      if (!f.type.startsWith("image/") || f.size > 10 * 1024 * 1024) {
+                        setCommunityError("Please choose an image under 10 MB.");
+                        return;
+                      }
+                      setCommunityError(null);
+                      setCommCropTarget({ communityId: null, file: f });
+                    }}
+                  />
+                  {uploadingCommAvatar ? "Uploading..." : newCommAvatar ? "Change Photo" : "Upload Photo"}
+                </label>
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -606,6 +736,13 @@ function CommunityContent() {
           </form>
         </div>
       )}
+
+      <AvatarCropModal
+        file={commCropTarget?.file ?? null}
+        title="Adjust Community Photo"
+        onCancel={() => setCommCropTarget(null)}
+        onConfirm={confirmCommunityAvatarCrop}
+      />
     </div>
   );
 }

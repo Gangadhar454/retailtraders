@@ -23,7 +23,19 @@ def _to_utc(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
+def _validate_avatar_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    clean = value.strip()
+    if not clean:
+        return None
+    if not (clean.startswith("https://") or clean.startswith("http://")):
+        raise ValueError("Avatar URL must start with http:// or https://")
+    return clean
+
+
 UtcDateTime = Annotated[datetime, BeforeValidator(_to_utc)]
+SafeAvatarUrl = Annotated[str | None, BeforeValidator(_validate_avatar_url)]
 
 
 class ORMModel(BaseModel):
@@ -51,6 +63,7 @@ class UserRegisterRequest(BaseModel):
 class UpdateProfileRequest(BaseModel):
     display_name: str | None = Field(default=None, min_length=2, max_length=64)
     bio: str | None = Field(default=None, max_length=280)
+    avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
 
     @field_validator("display_name")
     @classmethod
@@ -129,6 +142,7 @@ class PublicUser(ORMModel):
     username: str
     bio: str | None = None
     avatar_seed: str = ""
+    avatar_url: str | None = None
     created_at: UtcDateTime
     is_verified_publisher: bool = False
 
@@ -588,7 +602,13 @@ class GroupMemberOut(BaseModel):
 
 class GroupCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=80)
+    avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
     member_usernames: list[str] = Field(default_factory=list, max_length=50)
+
+
+class GroupUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
 
 
 class GroupAddMemberRequest(BaseModel):
@@ -619,6 +639,7 @@ class ConversationThreadResponse(BaseModel):
     conversation_id: uuid.UUID
     type: str = "dm"
     name: str | None = None
+    avatar_url: str | None = None
     peer: PublicUser | None = None
     members: list[GroupMemberOut] = Field(default_factory=list)
     is_online: bool = False
@@ -670,6 +691,7 @@ class GlobalSearchResponse(BaseModel):
 class CommunityGroupOut(BaseModel):
     conversation_id: uuid.UUID
     name: str
+    avatar_url: str | None = None
     member_count: int = 1
 
 
@@ -677,6 +699,7 @@ class CommunityOut(BaseModel):
     community_id: uuid.UUID
     name: str
     description: str | None = None
+    avatar_url: str | None = None
     member_count: int = 1
     is_member: bool = False
     is_admin: bool = False
@@ -687,8 +710,16 @@ class CommunityOut(BaseModel):
 class CommunityCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     description: str | None = Field(default=None, max_length=280)
+    avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
+
+
+class CommunityUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    description: str | None = Field(default=None, max_length=280)
+    avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
 
 
 class CommunityGroupCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=80)
+    avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
 

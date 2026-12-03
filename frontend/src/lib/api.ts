@@ -3,6 +3,7 @@ import type {
   CommunityGroup,
   CommunityItem,
   ConversationListResponse,
+  ConversationPreview,
   ConversationThreadResponse,
   CurrentUser,
   DashboardSummaryResponse,
@@ -268,7 +269,11 @@ export const authApi = {
     return tokens;
   },
 
-  async updateProfile(input: { display_name?: string; bio?: string | null }): Promise<CurrentUser> {
+  async updateProfile(input: {
+    display_name?: string;
+    bio?: string | null;
+    avatar_url?: string | null;
+  }): Promise<CurrentUser> {
     return apiFetch<CurrentUser>("/api/v1/auth/me", {
       method: "PATCH",
       body: input,
@@ -835,6 +840,15 @@ export const messagesApi = {
       auth: true,
     }),
 
+  updateGroup: (
+    conversationId: string,
+    input: { name?: string; avatar_url?: string | null },
+  ): Promise<ConversationPreview> =>
+    apiFetch<ConversationPreview>(
+      `/api/v1/messages/groups/${encodeURIComponent(conversationId)}`,
+      { method: "PATCH", body: input, auth: true },
+    ),
+
   addGroupMember: (
     conversationId: string,
     username: string,
@@ -913,12 +927,29 @@ export const communitiesApi = {
       auth: Boolean(getAccessToken()),
     }),
 
-  create: (name: string, description?: string): Promise<CommunityItem> =>
+  create: (
+    name: string,
+    description?: string,
+    avatarUrl?: string | null,
+  ): Promise<CommunityItem> =>
     apiFetch<CommunityItem>("/api/v1/communities", {
       method: "POST",
-      body: { name, description: description || null },
+      body: {
+        name,
+        description: description || null,
+        avatar_url: avatarUrl || null,
+      },
       auth: true,
     }),
+
+  update: (
+    communityId: string,
+    input: { name?: string; description?: string | null; avatar_url?: string | null },
+  ): Promise<CommunityItem> =>
+    apiFetch<CommunityItem>(
+      `/api/v1/communities/${encodeURIComponent(communityId)}`,
+      { method: "PATCH", body: input, auth: true },
+    ),
 
   join: (communityId: string): Promise<CommunityItem> =>
     apiFetch<CommunityItem>(

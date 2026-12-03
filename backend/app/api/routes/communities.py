@@ -14,6 +14,7 @@ from app.schemas import (
     CommunityGroupCreateRequest,
     CommunityGroupOut,
     CommunityOut,
+    CommunityUpdateRequest,
 )
 
 router = APIRouter(prefix="/communities", tags=["communities"])
@@ -30,6 +31,7 @@ def _to_out(c: Community, current_user_id: uuid.UUID | None) -> CommunityOut:
         CommunityGroupOut(
             conversation_id=g.conversation_id,
             name=g.name or "Group",
+            avatar_url=g.avatar_url,
             member_count=len(g.members),
         )
         for g in c.groups
@@ -38,6 +40,7 @@ def _to_out(c: Community, current_user_id: uuid.UUID | None) -> CommunityOut:
         community_id=c.community_id,
         name=c.name,
         description=c.description,
+        avatar_url=c.avatar_url,
         member_count=len(c.members),
         is_member=is_member,
         is_admin=is_admin,
@@ -79,6 +82,7 @@ async def create_community(
     comm = Community(
         name=name,
         description=payload.description.strip() if payload.description else None,
+        avatar_url=payload.avatar_url.strip() if payload.avatar_url else None,
         created_by=current_user.user_id,
         created_at=now,
     )
@@ -193,6 +197,7 @@ async def create_community_group(
     grp = Conversation(
         type="group",
         name=payload.name.strip(),
+        avatar_url=payload.avatar_url.strip() if payload.avatar_url else None,
         created_by=current_user.user_id,
         community_id=comm.community_id,
         last_message_at=now,
@@ -214,5 +219,42 @@ async def create_community_group(
     return CommunityGroupOut(
         conversation_id=grp.conversation_id,
         name=grp.name or payload.name.strip(),
+        avatar_url=grp.avatar_url,
         member_count=len(comm.members),
     )
+
+
+@router.patch("/{community_id}", response_model=CommunityOut)
+async def update_community(
+    community_id: uuid.UUID,
+    payload: CommunityUpdateRequest,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> CommunityOut:
+    comm = await db.scalar(
+        select(Community)
+        .options(
+            selectinload(Community.members),
+            selectinload(Community.groups).selectinload(Conversation.members),
+        )
+        .where(Community.community_id == community_id)
+    )
+    if comm is None:
+        raise HTTPException(status_code=404, detail="Community not found")
+    is_admin = any(
+        m.user_id == current_user.user_id and m.role == "admin"
+        for m in comm.members
+    )
+    if not is_admin:
+        raise HTTPException(status_code=403, detail="Only community admins can edit this community")
+
+    if "name" in payload.model_fields_set and payload.name is not None:
+        comm.name = payload.name.strip()
+    if "description" in payload.model_fields_set:
+        comm.description = payload.description.strip() if payload.description else None
+    if "avatar_url" in payload.model_fields_set:
+        comm.avatar_url = payload.avatar_url.strip() if payload.avatar_url else None
+
+    await db.commit()
+    await db.refresh(comm)
+    return _to_out(comm, current_user.user_id)

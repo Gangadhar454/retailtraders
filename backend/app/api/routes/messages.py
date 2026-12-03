@@ -22,6 +22,7 @@ from app.schemas import (
     GroupAddMemberRequest,
     GroupCreateRequest,
     GroupMemberOut,
+    GroupUpdateRequest,
     PublicUser,
 )
 from app.services.chat_pubsub import publish_chat_event, register_ws, unregister_ws
@@ -38,6 +39,7 @@ def _public(user: User) -> PublicUser:
         username=user.username,
         bio=user.bio,
         avatar_seed=user.avatar_seed,
+        avatar_url=user.avatar_url,
         created_at=user.created_at,
         is_verified_publisher=has_verified,
     )
@@ -280,6 +282,7 @@ async def create_group(
     conv = Conversation(
         type="group",
         name=name,
+        avatar_url=payload.avatar_url.strip() if payload.avatar_url else None,
         created_by=current_user.user_id,
         last_message_at=now,
         created_at=now,
@@ -400,6 +403,7 @@ async def get_conversation_thread(
             conversation_id=conv.conversation_id,
             type="group",
             name=conv.name,
+            avatar_url=conv.avatar_url,
             members=members_out,
             is_online=any_online,
             messages=[_msg_out(m) for m in msgs],
@@ -411,10 +415,45 @@ async def get_conversation_thread(
         conversation_id=conv.conversation_id,
         type="dm",
         name=peer.display_name if peer else None,
+        avatar_url=peer.avatar_url if peer else None,
         peer=_public(peer) if peer else None,
         is_online=is_on,
         last_seen_at=last_seen,
         messages=[_msg_out(m) for m in msgs],
+    )
+
+
+@router.patch("/messages/groups/{conversation_id}", response_model=ConversationPreviewOut)
+async def update_group(
+    conversation_id: uuid.UUID,
+    payload: GroupUpdateRequest,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> ConversationPreviewOut:
+    """Update a group chat's name or profile photo."""
+    conv = await db.scalar(
+        select(Conversation)
+        .options(selectinload(Conversation.members))
+        .where(Conversation.conversation_id == conversation_id, Conversation.type == "group")
+    )
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    if not any(m.user_id == current_user.user_id for m in conv.members):
+        raise HTTPException(status_code=403, detail="Not a member of this group")
+
+    if "name" in payload.model_fields_set and payload.name is not None:
+        conv.name = payload.name.strip()
+    if "avatar_url" in payload.model_fields_set:
+        conv.avatar_url = payload.avatar_url.strip() if payload.avatar_url else None
+    await db.commit()
+    await db.refresh(conv)
+    return ConversationPreviewOut(
+        conversation_id=conv.conversation_id,
+        type="group",
+        name=conv.name,
+        avatar_url=conv.avatar_url,
+        member_count=len(conv.members),
+        last_message_at=conv.last_message_at,
     )
 
 

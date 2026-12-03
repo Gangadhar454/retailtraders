@@ -99,6 +99,7 @@ def _public_user(user: User) -> CurrentUserSchema:
         username=user.username,
         bio=user.bio,
         avatar_seed=user.avatar_seed,
+        avatar_url=user.avatar_url,
         created_at=user.created_at,
         verified_upi_id=user.verified_upi_id,
         upi_verification_status=user.upi_verification_status,
@@ -273,6 +274,9 @@ async def update_profile(
     if "bio" in payload.model_fields_set:
         clean_bio = payload.bio.strip() if payload.bio else None
         current_user.bio = clean_bio if clean_bio else None
+    if "avatar_url" in payload.model_fields_set:
+        clean_avatar = payload.avatar_url.strip() if payload.avatar_url else None
+        current_user.avatar_url = clean_avatar if clean_avatar else None
     await db.commit()
     await db.refresh(current_user)
     return _public_user(current_user)  # type: ignore[return-value]
