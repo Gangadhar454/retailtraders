@@ -1,8 +1,9 @@
 # Production Deployment Runbook — NetPnL (retailtraders.in)
 
 > **Live Production URL**: [https://retailtraders.in](https://retailtraders.in)  
-> **Repository**: [git@github.com:Gangadhar454/retailtraders.git](https://github.com/Gangadhar454/retailtraders) (`main` branch)  
-> **Cloud Provider**: Oracle Cloud Infrastructure (OCI Free Tier)
+> **Repository**: `git@github.com:Gangadhar454/retailtraders.git` (`main` branch)  
+> **Cloud Provider**: AWS (`ap-south-1` Mumbai)  
+> **DNS / Edge**: Cloudflare (`A` record -> `15.206.64.83`, DNS-only / proxied per SSL setup)
 
 ---
 
@@ -11,184 +12,134 @@
 ```mermaid
 flowchart TD
     User["End User Browser\n(HTTPS: retailtraders.in)"] -->|Port 443 / SSL| Nginx
-    
-    subgraph FrontendVM["Frontend Compute Instance (129.225.71.93)"]
-        Nginx["Nginx Reverse Proxy\n(Let's Encrypt SSL)"]
-        NextApp["Next.js 16 Web App\n(Docker container :3000)"]
-        Nginx -->|Proxy / | NextApp
+
+    subgraph EC2["AWS EC2 t3.small (15.206.64.83, ap-south-1)"]
+        Nginx["Host Nginx Reverse Proxy\n(Let's Encrypt / Certbot SSL)"]
+        NextApp["Next.js 16 Frontend\n(netpnl-aws-frontend-1 :3000)"]
+        FastAPI["FastAPI Backend + WS\n(netpnl-aws-api-1 :8000)"]
+        Migrate["Alembic Migrations\n(netpnl-aws-migrate-1)"]
+        MySQL[("MySQL 8.0\n(netpnl-aws-mysql-1 :3306)")]
+        Redis[("Redis 7\n(netpnl-aws-redis-1 :6379)")]
+
+        Nginx -->|Proxy /| NextApp
+        Nginx -->|Proxy /api/ and /api/v1/ws/| FastAPI
+        FastAPI -->|mysql+asyncmy| MySQL
+        Migrate -->|alembic upgrade head| MySQL
+        FastAPI -->|Pub/Sub + Presence + Cache| Redis
     end
 
-    subgraph BackendVM["Backend Compute Instance (144.24.135.247)"]
-        FastAPI["FastAPI App\n(Docker container :8000)"]
-        Alembic["Alembic Migrations\n(Auto-runs on deploy)"]
-    end
-
-    subgraph MySQLSubnet["Private Database Subnet"]
-        MySQL[("Oracle MySQL Database\n10.0.1.207:3306\n(Private IP only)")]
-    end
-
-    Nginx -->|Proxy /api/ across VCN| FastAPI
-    FastAPI -->|mysql+asyncmy :3306| MySQL
-    Alembic -->|mysql+asyncmy :3306| MySQL
+    User -->|Presigned PUT / Media Read| CloudFront["CloudFront CDN\ndzilqpv3eqgvh.cloudfront.net"]
+    CloudFront --> S3[("S3 Bucket\nretailtraders-media-prod-503601774734")]
 ```
 
 ---
 
-## 2. Server Inventory, Credentials & SSH Keys
+## 2. Server Inventory & Key Paths
 
-All SSH keys are stored on the local developer machine under `C:\Users\HARITHA\Documents\netpl-keys\`.
-
-| Component | Public IP | Private IP (VCN) | OS / User | Local SSH Key Location | Remote Path |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Frontend VM** | `129.225.71.93` | `10.0.0.x` | Ubuntu 22.04 (`ubuntu`) | `C:\Users\HARITHA\Documents\netpl-keys\frontend\frontend.key` | `/opt/netpnl` |
-| **Backend VM** | `144.24.135.247` | `10.0.0.129` | Ubuntu 22.04 (`ubuntu`) | `C:\Users\HARITHA\Documents\netpl-keys\backend\backend.key` | `/opt/netpnl` |
-| **MySQL DB** | *None (Private)* | `10.0.1.207` | Oracle MySQL 8.x | Key backup in `...\netpl-keys\database\` | Port `3306` |
-
-### Database Credentials (Configured in `/opt/netpnl/infra/backend/.env` on Backend VM)
-- **Host**: `10.0.1.207`
-- **Port**: `3306`
-- **Database**: `netpnl`
-- **User**: `netpnl_app`
-- **Driver**: `mysql+asyncmy`
+| Component | Details |
+| :--- | :--- |
+| **EC2 Instance** | `t3.small`, Ubuntu, Public IP `15.206.64.83` (`ap-south-1`) |
+| **SSH Key (Local)** | `C:\Users\HARITHA\Documents\netpl-keys\aws\netpnl-aws.pem` |
+| **SSH User** | `ubuntu` |
+| **Remote Repo Path** | `/opt/netpnl` |
+| **Compose File** | `/opt/netpnl/infra/aws/docker-compose.prod.yml` |
+| **Env File (Remote)** | `/opt/netpnl/infra/aws/.env` (never commit secrets to git) |
+| **S3 Media Bucket** | `retailtraders-media-prod-503601774734` |
+| **CloudFront Domain** | `dzilqpv3eqgvh.cloudfront.net` |
+| **Daily DB Backup** | Host cron dumps MySQL daily to S3 |
 
 ---
 
-## 3. Strict Safety & Isolation Rules
+## 3. Standard Deployment (`scripts/deploy_aws.ps1`)
 
-1. **Local-Only Scripts**:
-   - `backend/scripts/seed_500_today.py` is in `.gitignore`.
-   - **NEVER** push seed scripts or run mock bulk data generators against production MySQL.
-   - Any local test data stays in local SQLite (`backend/netpnl.db`).
-2. **Password Security**:
-   - Production passwords use **Bcrypt (12 rounds) + SHA-256 pre-hashing** (`backend/app/core/security.py`).
-   - Plaintext passwords are never stored in logs or the database.
-3. **Domain & SSL**:
-   - Domain is strictly `retailtraders.in`.
-   - Nginx handles automated HTTP -> HTTPS redirect (301) and HSTS.
+The deployment script builds `frontend/.next` **locally** on Windows (fast, avoids EC2 memory pressure), uploads `.next` + `public` via `scp`, pulls `main` on EC2, and swaps containers cleanly.
 
----
-
-## 4. Standard Step-by-Step Deployment Procedure
-
-### Step 1: Pre-Deployment Verification & Git Push (Local Machine)
-
-From your local project root (`C:\Users\HARITHA\Documents\Default Project`):
+### Step 1: Verify TypeScript & ESLint Locally
+From the repo root (`c:\Users\HARITHA\Documents\Default Project`):
 
 ```powershell
-# 1. Verify TypeScript & Next.js production build locally
 cd frontend
-npm.cmd run build
+.\node_modules\.bin\tsc.cmd --noEmit
+.\node_modules\.bin\eslint.cmd src/components src/app
 cd ..
+```
 
-# 2. Stage and commit changes (seed_500_today.py is automatically ignored)
-git add .
-git commit -m "feat/fix: <clear summary of your changes>"
+### Step 2: Commit & Push to `main`
 
-# 3. Push to GitHub main branch
+```powershell
+git add -A
+git commit -m "feat/fix: <clear summary>"
 git push origin main
 ```
 
----
+### Step 3: Deploy to AWS EC2
 
-### Step 2: Deploy to Backend VM
+- **Frontend-only changes:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\deploy_aws.ps1
+  ```
+- **Backend + Alembic Migrations + Frontend changes:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\deploy_aws.ps1 -DeployBackend
+  ```
 
-Run directly from local PowerShell:
-
-```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\backend\backend.key" -o StrictHostKeyChecking=no ubuntu@144.24.135.247 "cd /opt/netpnl && git pull origin main && cd infra/backend && docker compose -f docker-compose.prod.yml up -d --build"
-```
-
-#### Verification:
-```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\backend\backend.key" -o StrictHostKeyChecking=no ubuntu@144.24.135.247 "curl -fsS http://127.0.0.1:8000/health"
-```
-**Expected Output**:
-```json
-{"status":"ok","database":"up","environment":"production"}
-```
+> [!NOTE]
+> Next.js `16.4.2` may exit with code `1` on the **first** `npm run build` / `npm run dev` due to its security upgrade reminder (`SecurityFatalError`). Simply re-running the same `deploy_aws.ps1` command immediately proceeds and completes the build.
 
 ---
 
-### Step 3: Deploy to Frontend VM (Zero-Downtime Live Build)
+## 4. Local Development & Testing
 
-> [!TIP]
-> **Zero Downtime**: The existing frontend container stays live and serves incoming user traffic during the Docker build. Once the new image is built, `docker compose up -d` replaces the container with near-zero downtime (~1 second).
->
-> **Micro VM Optimizations**: `frontend/Dockerfile` has built-in memory safety (`RAYON_NUM_THREADS=1`, `NEXT_CPU_COUNT=1`, and `NODE_OPTIONS="--max-old-space-size=512"`), ensuring the Turbopack build finishes cleanly in ~3.5 minutes without swap thrashing even while the old container is live.
-
-#### Method A: Direct from Local PowerShell (One-Liner)
+### Backend (FastAPI + SQLite)
 ```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\frontend\frontend.key" -o StrictHostKeyChecking=no ubuntu@129.225.71.93 "cd /opt/netpnl && git pull origin main && cd infra/frontend && docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d"
+cd backend
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-#### Method B: Interactive inside SSH (To view live build logs)
+### Frontend (Next.js 16)
 ```powershell
-# Connect
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\frontend\frontend.key" ubuntu@129.225.71.93
-
-# Run inside ubuntu@netpl-frontend:~$
-cd /opt/netpnl && git pull origin main
-cd infra/frontend
-docker compose -f docker-compose.prod.yml build
-docker compose -f docker-compose.prod.yml up -d
+cd frontend
+npm.cmd run dev
 ```
+- Web app: <http://localhost:3000>
+- API docs: <http://127.0.0.1:8000/docs>
 
 ---
 
 ## 5. Production Health Verification
 
-After deployment, test all endpoints from your local terminal:
-
 ```powershell
-python -c "
-import urllib.request
-endpoints = [
-    'https://retailtraders.in/',
-    'https://retailtraders.in/leaderboard',
-    'https://retailtraders.in/terms',
-    'https://retailtraders.in/privacy',
-    'https://retailtraders.in/disclaimer',
-    'https://retailtraders.in/api/v1/leaderboard/sentiment'
-]
-for ep in endpoints:
-    try:
-        r = urllib.request.urlopen(ep, timeout=10)
-        print(f'{ep:55} -> {r.status} OK')
-    except Exception as e:
-        print(f'{ep:55} -> ERROR: {e}')
-"
+curl.exe -s -o NUL -w "home:%{http_code}\n" https://retailtraders.in/
+curl.exe -s -o NUL -w "community:%{http_code}\n" https://retailtraders.in/community
+curl.exe -s -o NUL -w "communities_api:%{http_code}\n" https://retailtraders.in/api/v1/communities
+curl.exe -s -o NUL -w "dashboard:%{http_code}\n" https://retailtraders.in/api/v1/leaderboard/dashboard-summary
 ```
 
-All routes must return `200 OK`.
+All endpoints should return `200`.
 
 ---
 
 ## 6. Common Operations & Troubleshooting
 
-### Check Frontend Container Status & Logs
+### Check Container Status & Logs on EC2
 ```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\frontend\frontend.key" ubuntu@129.225.71.93 "docker ps && docker logs --tail 30 netpnl-frontend-frontend-1"
+ssh -i "C:\Users\HARITHA\Documents\netpl-keys\aws\netpnl-aws.pem" -o StrictHostKeyChecking=no ubuntu@15.206.64.83 "cd /opt/netpnl && docker compose -f infra/aws/docker-compose.prod.yml ps"
+ssh -i "C:\Users\HARITHA\Documents\netpl-keys\aws\netpnl-aws.pem" -o StrictHostKeyChecking=no ubuntu@15.206.64.83 "cd /opt/netpnl && docker compose -f infra/aws/docker-compose.prod.yml logs --tail=80 api"
+ssh -i "C:\Users\HARITHA\Documents\netpl-keys\aws\netpnl-aws.pem" -o StrictHostKeyChecking=no ubuntu@15.206.64.83 "cd /opt/netpnl && docker compose -f infra/aws/docker-compose.prod.yml logs --tail=80 frontend"
 ```
 
-### Check Backend Container Status & Logs
+### Run Migrations Manually on EC2
 ```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\backend\backend.key" ubuntu@144.24.135.247 "docker ps && docker logs --tail 30 netpnl-backend-api-1"
+ssh -i "C:\Users\HARITHA\Documents\netpl-keys\aws\netpnl-aws.pem" -o StrictHostKeyChecking=no ubuntu@15.206.64.83 "cd /opt/netpnl && docker compose -f infra/aws/docker-compose.prod.yml run --rm migrate"
 ```
 
-### Restart Nginx on Frontend VM
+### Check Nginx & SSL Renewal
 ```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\frontend\frontend.key" ubuntu@129.225.71.93 "sudo nginx -t && sudo systemctl restart nginx"
+ssh -i "C:\Users\HARITHA\Documents\netpl-keys\aws\netpnl-aws.pem" -o StrictHostKeyChecking=no ubuntu@15.206.64.83 "sudo nginx -t && sudo systemctl reload nginx && sudo certbot renew --dry-run"
 ```
 
-### SSL Certificate Renewal (Let's Encrypt)
-Certbot renews automatically via systemd timer. To test dry-run:
+### Check Memory / Disk on EC2
 ```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\frontend\frontend.key" ubuntu@129.225.71.93 "sudo certbot renew --dry-run"
+ssh -i "C:\Users\HARITHA\Documents\netpl-keys\aws\netpnl-aws.pem" -o StrictHostKeyChecking=no ubuntu@15.206.64.83 "free -h && df -h"
 ```
-
-### Swap Memory Status (Both VMs have 2 GB Swap configured)
-```powershell
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\frontend\frontend.key" ubuntu@129.225.71.93 "free -h"
-ssh -i "C:\Users\HARITHA\Documents\netpl-keys\backend\backend.key" ubuntu@144.24.135.247 "free -h"
-```
-

@@ -17,17 +17,20 @@ performers), and send a voluntary tip directly to a trader's UPI ID.
 
 | Layer | Choice |
 | --- | --- |
-| API | FastAPI, SQLAlchemy 2.0 (async), Pydantic v2, Alembic |
-| Database | PostgreSQL 16 (SQLite for local development) |
-| Web | Next.js 16 (App Router), React 19, Tailwind CSS v4 |
+| API | FastAPI, SQLAlchemy 2.0 (async), Pydantic v2, Alembic (`0001`–`0018`) |
+| Database | MySQL 8.0 (`mysql+asyncmy` in prod; SQLite for local dev) |
+| Cache & Realtime | Redis 7 (WebSocket pub/sub, online presence TTL, leaderboard cache) |
+| Media Storage | AWS S3 + CloudFront CDN (images, `<= 60s` videos, cropped avatars) |
+| Web | Next.js 16 (App Router, webpack), React 19, Tailwind CSS v4 |
 | Motion / 3D | `motion`, `three` + `@react-three/fiber` |
-| Infra | Docker, Docker Compose |
+| Infra | Docker, Docker Compose, Nginx + Certbot SSL on AWS EC2 (`ap-south-1`) |
 
 ```
 .
-├── backend/          FastAPI service, models, migrations, tests
-├── frontend/         Next.js application
-└── infra/            docker-compose.yml and environment templates
+├── backend/          FastAPI service, models, Alembic migrations, tests
+├── frontend/         Next.js application (App Router)
+├── infra/aws/        Production docker-compose.prod.yml, Nginx, and env templates
+└── scripts/          deploy_aws.ps1 (one-command local build + AWS EC2 deploy)
 ```
 
 ---
@@ -90,7 +93,10 @@ That starts PostgreSQL, runs the Alembic migrations, then brings up the API on
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `ENVIRONMENT` | `local` | `local` \| `staging` \| `production` |
-| `DATABASE_URL` | `sqlite+aiosqlite:///./netpnl.db` | Use `postgresql+asyncpg://…` in production |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./netpnl.db` | Use `mysql+asyncmy://…` in production |
+| `REDIS_URL` | empty | Redis URL for WebSocket pub/sub, presence, and caching |
+| `S3_BUCKET` / `CLOUDFRONT_DOMAIN` | empty | S3 bucket + CloudFront domain for chat media & avatars |
+| `GOOGLE_CLIENT_ID` | empty | Google OAuth client ID for Continue with Google |
 | `AUTO_CREATE_TABLES` | `true` | Keep `false` in production and use Alembic |
 | `SECRET_KEY` | dev placeholder | **Required** in production — signs JWTs |
 | `CORS_ORIGINS` | `http://localhost:3000,…` | Comma-separated list |
@@ -188,6 +194,12 @@ Base path `/api/v1`.
 | `GET` | `/users/{username}` | Public profile with stats and timeline |
 | `GET` | `/users/{username}/qr` | Public UPI details |
 | `GET` | `/users/{username}/intent` | Tip intent for a public trader |
+| `GET/POST` | `/messages/conversations`, `/messages/with/{username}` | Reverse-cursor paginated DM & group threads (`before`, `has_more`) |
+| `PATCH` | `/messages/{message_id}` | Edit a sent message (broadcasts `message_edited` via WS) |
+| `POST/PATCH` | `/messages/groups`, `/messages/groups/{id}` | Create/update group chats (name, `avatar_url`) |
+| `GET/POST/PATCH` | `/communities`, `/communities/{id}/join`, `/communities/{id}/groups` | WhatsApp-style Communities & topic groups |
+| `POST` | `/media/presign` | Presigned S3 upload URL for chat images, `<= 60s` videos, & avatars |
+| `WS` | `/ws/chat` | Real-time messages, edits, read receipts, and online presence |
 | `GET` | `/health` | Liveness plus database status |
 
 ---
@@ -236,10 +248,7 @@ npm run build         # production build
 
 ## Deployment notes
 
+- Production runs on **AWS EC2 (`ap-south-1`, `15.206.64.83`)** — see [DEPLOYMENT_RUNBOOK.md](DEPLOYMENT_RUNBOOK.md) for full server inventory, SSH keys, S3/CloudFront setup, and one-command deployment via `scripts/deploy_aws.ps1`.
 - Set `AUTO_CREATE_TABLES=false` and run `alembic upgrade head` as a release step.
 - `SECRET_KEY` must be a long random value; rotating it invalidates all sessions.
-- Put the API behind TLS and terminate it at a load balancer or API gateway.
-- The Upstox and Zerodha redirect URIs must exactly match `UPSTOX_REDIRECT_URI`
-  and `ZERODHA_REDIRECT_URI` respectively.
-- `NEXT_PUBLIC_API_URL` is baked in at build time — rebuild the frontend image
-  whenever the public API address changes.
+- `NEXT_PUBLIC_API_URL` is baked in at build time — rebuild the frontend bundle whenever the public API address changes.
