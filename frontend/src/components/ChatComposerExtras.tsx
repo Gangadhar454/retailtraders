@@ -438,10 +438,52 @@ export function mergeLatestMessages(
 ): DirectMessage[] {
   if (prev.length === 0) return incoming;
   const incomingMap = new Map(incoming.map((m) => [m.message_id, m]));
-  const updated = prev.map((m) => incomingMap.get(m.message_id) ?? m);
-  const existingIds = new Set(prev.map((m) => m.message_id));
+  const pendingLocal = prev.filter((m) => Boolean(m.client_status));
+  const confirmedPrev = prev.filter((m) => !m.client_status);
+
+  const updated = confirmedPrev.map((m) => incomingMap.get(m.message_id) ?? m);
+  const existingIds = new Set(confirmedPrev.map((m) => m.message_id));
   const appended = incoming.filter((m) => !existingIds.has(m.message_id));
-  return appended.length > 0 ? [...updated, ...appended] : updated;
+  const mergedConfirmed =
+    appended.length > 0 ? [...updated, ...appended] : updated;
+
+  mergedConfirmed.sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+  );
+
+  return pendingLocal.length > 0
+    ? [...mergedConfirmed, ...pendingLocal]
+    : mergedConfirmed;
+}
+
+export function ConnectionStatusBar({
+  state,
+}: {
+  state: "connected" | "connecting" | "reconnecting" | "offline";
+}) {
+  if (state === "connected") return null;
+  const label =
+    state === "offline"
+      ? "No internet connection · Messages will send when online"
+      : state === "reconnecting"
+        ? "Reconnecting to chat..."
+        : "Connecting...";
+  return (
+    <div
+      className={`flex items-center justify-center gap-1.5 px-3 py-1 text-[11px] font-medium ${
+        state === "offline"
+          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+          : "bg-brand/10 text-brand"
+      }`}
+    >
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${
+          state === "offline" ? "bg-amber-500" : "bg-brand animate-pulse"
+        }`}
+      />
+      <span>{label}</span>
+    </div>
+  );
 }
 
 export function prependOlderMessages(

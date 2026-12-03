@@ -844,6 +844,12 @@ export const messagesApi = {
       auth: true,
     }),
 
+  markRead: (conversationId: string): Promise<{ status: string }> =>
+    apiFetch<{ status: string }>(
+      `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}/read`,
+      { method: "POST", auth: true },
+    ),
+
   updateGroup: (
     conversationId: string,
     input: { name?: string; avatar_url?: string | null },

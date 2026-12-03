@@ -134,6 +134,48 @@ async def _get_conv_and_authorize(
     return conv, targets
 
 
+async def _mark_conversation_read(
+    db: DbSession,
+    conv: Conversation,
+    reader_id: uuid.UUID,
+) -> None:
+    """Mark a DM or group conversation read for `reader_id` and notify the DM peer."""
+    now = datetime.now(timezone.utc)
+    if conv.type == "group":
+        await db.execute(
+            update(ConversationMember)
+            .where(
+                ConversationMember.conversation_id == conv.conversation_id,
+                ConversationMember.user_id == reader_id,
+            )
+            .values(last_read_at=now)
+        )
+        await db.commit()
+        return
+
+    res_upd = await db.execute(
+        update(DirectMessage)
+        .where(
+            DirectMessage.conversation_id == conv.conversation_id,
+            DirectMessage.recipient_id == reader_id,
+            DirectMessage.is_read.is_(False),
+        )
+        .values(is_read=True)
+    )
+    await db.commit()
+    if res_upd.rowcount:
+        peer_id = conv.user2_id if conv.user1_id == reader_id else conv.user1_id
+        if peer_id:
+            await publish_chat_event(
+                [peer_id],
+                {
+                    "type": "messages_read",
+                    "conversation_id": str(conv.conversation_id),
+                    "reader_id": str(reader_id),
+                },
+            )
+
+
 @router.get("/messages/conversations", response_model=ConversationListResponse)
 async def list_conversations(
     db: DbSession,
@@ -365,39 +407,7 @@ async def get_conversation_thread(
 ) -> ConversationThreadResponse:
     """Fetch messages and members for either a DM or a Group conversation."""
     conv, _ = await _get_conv_and_authorize(db, conversation_id, current_user.user_id)
-    now = datetime.now(timezone.utc)
-
-    if conv.type == "group":
-        await db.execute(
-            update(ConversationMember)
-            .where(
-                ConversationMember.conversation_id == conv.conversation_id,
-                ConversationMember.user_id == current_user.user_id,
-            )
-            .values(last_read_at=now)
-        )
-    else:
-        res_upd = await db.execute(
-            update(DirectMessage)
-            .where(
-                DirectMessage.conversation_id == conv.conversation_id,
-                DirectMessage.recipient_id == current_user.user_id,
-                DirectMessage.is_read.is_(False),
-            )
-            .values(is_read=True)
-        )
-        if res_upd.rowcount:
-            peer_id = conv.user2_id if conv.user1_id == current_user.user_id else conv.user1_id
-            if peer_id:
-                await publish_chat_event(
-                    [peer_id],
-                    {
-                        "type": "messages_read",
-                        "conversation_id": str(conv.conversation_id),
-                        "reader_id": str(current_user.user_id),
-                    },
-                )
-    await db.commit()
+    await _mark_conversation_read(db, conv, current_user.user_id)
 
     msgs, has_more = await _fetch_messages_page(db, conv.conversation_id, limit, before)
 
@@ -440,6 +450,18 @@ async def get_conversation_thread(
         has_more=has_more,
         messages=[_msg_out(m) for m in msgs],
     )
+
+
+@router.post("/messages/conversations/{conversation_id}/read")
+async def mark_conversation_read_endpoint(
+    conversation_id: uuid.UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> dict[str, str]:
+    """Acknowledge incoming messages as read and notify the sender immediately."""
+    conv, _ = await _get_conv_and_authorize(db, conversation_id, current_user.user_id)
+    await _mark_conversation_read(db, conv, current_user.user_id)
+    return {"status": "ok"}
 
 
 @router.patch("/messages/groups/{conversation_id}", response_model=ConversationPreviewOut)
@@ -592,25 +614,7 @@ async def get_thread_with_user(
         db.add(conv)
         await db.flush()
 
-    res_upd = await db.execute(
-        update(DirectMessage)
-        .where(
-            DirectMessage.conversation_id == conv.conversation_id,
-            DirectMessage.recipient_id == current_user.user_id,
-            DirectMessage.is_read.is_(False),
-        )
-        .values(is_read=True)
-    )
-    await db.commit()
-    if res_upd.rowcount:
-        await publish_chat_event(
-            [peer.user_id],
-            {
-                "type": "messages_read",
-                "conversation_id": str(conv.conversation_id),
-                "reader_id": str(current_user.user_id),
-            },
-        )
+    await _mark_conversation_read(db, conv, current_user.user_id)
 
     msgs, has_more = await _fetch_messages_page(db, conv.conversation_id, limit, before)
 
@@ -763,7 +767,20 @@ async def chat_websocket(websocket: WebSocket, token: str = Query(default="")) -
                 evt = json.loads(raw)
             except ValueError:
                 continue
-            if evt.get("type") == "typing" and evt.get("conversation_id"):
+            evt_type = evt.get("type")
+            if evt_type == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+                continue
+            if evt_type == "mark_read" and evt.get("conversation_id"):
+                try:
+                    cid = uuid.UUID(str(evt["conversation_id"]))
+                    async with AsyncSessionLocal() as db:
+                        conv, _ = await _get_conv_and_authorize(db, cid, user_id)
+                        await _mark_conversation_read(db, conv, user_id)
+                except Exception:
+                    pass
+                continue
+            if evt_type == "typing" and evt.get("conversation_id"):
                 try:
                     cid = uuid.UUID(str(evt["conversation_id"]))
                     async with AsyncSessionLocal() as db:

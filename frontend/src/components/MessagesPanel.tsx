@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { useAuth } from "@/components/AuthProvider";
 import { AvatarCropModal } from "@/components/AvatarCropModal";
 import {
+  ConnectionStatusBar,
   EditBanner,
   EmojiPickerPopover,
   MediaPreviewScreen,
@@ -24,7 +25,7 @@ import {
 } from "@/components/ChatMessageBubble";
 import { GroupCreateModal } from "@/components/GroupCreateModal";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { getChatWebSocketUrl, mediaApi, messagesApi } from "@/lib/api";
+import { mediaApi, messagesApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type {
   ConversationPreview,
@@ -32,6 +33,7 @@ import type {
   GroupMember,
   PublicUser,
 } from "@/lib/types";
+import { type ChatWsEvent, useChatSocket } from "@/lib/useChatSocket";
 
 interface MessagesPanelProps {
   activeChatUsername?: string | null;
@@ -119,6 +121,18 @@ export function MessagesPanel({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const groupAvatarInputRef = useRef<HTMLInputElement>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
+  const isInitialThreadLoadRef = useRef(true);
+  const failedPayloadsRef = useRef<
+    Map<
+      string,
+      {
+        body: string;
+        reply_to_id?: string | null;
+        convId: string | null;
+        username: string | null;
+      }
+    >
+  >(new Map());
 
   const loadConversations = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -148,44 +162,50 @@ export function MessagesPanel({
     };
   }, [isAuthenticated, loadConversations]);
 
-  // Load selected thread (by conversationId OR username)
+  const activeThreadKey = effectiveConvId || selectedUsername || null;
+
   useEffect(() => {
+    isInitialThreadLoadRef.current = true;
+  }, [activeThreadKey]);
+
+  const loadThread = useCallback(async () => {
     const key = effectiveConvId || selectedUsername || null;
     if (!isAuthenticated || !key) return;
-    let cancelled = false;
-
-    let isInitial = true;
-    async function loadThread() {
-      try {
-        const res = effectiveConvId
-          ? await messagesApi.conversationThread(effectiveConvId, 40)
-          : await messagesApi.threadWith(selectedUsername!, 40);
-        if (!cancelled) {
-          setActiveConvId(res.conversation_id);
-          setLoadedThreadKey(key);
-          setThreadType(res.type === "group" ? "group" : "dm");
-          setThreadTitle(res.name ?? res.peer?.display_name ?? null);
-          setThreadAvatar(res.avatar_url ?? res.peer?.avatar_url ?? null);
-          setThreadPeer(res.peer ?? null);
-          setThreadMembers(res.members ?? []);
-          setThreadOnline(Boolean(res.is_online));
-          setThreadLastSeen(res.last_seen_at ?? null);
-          if (isInitial) {
-            setMessages(res.messages);
-            setHasMore(Boolean(res.has_more));
-            isInitial = false;
-          } else {
-            setMessages((prev) => mergeLatestMessages(prev, res.messages));
-          }
-          void loadConversations();
-        }
-      } catch {
-        // Ignore
-      } finally {
-        if (!cancelled) setThreadLoading(false);
+    try {
+      const res = effectiveConvId
+        ? await messagesApi.conversationThread(effectiveConvId, 40)
+        : await messagesApi.threadWith(selectedUsername!, 40);
+      setActiveConvId(res.conversation_id);
+      setLoadedThreadKey(key);
+      setThreadType(res.type === "group" ? "group" : "dm");
+      setThreadTitle(res.name ?? res.peer?.display_name ?? null);
+      setThreadAvatar(res.avatar_url ?? res.peer?.avatar_url ?? null);
+      setThreadPeer(res.peer ?? null);
+      setThreadMembers(res.members ?? []);
+      setThreadOnline(Boolean(res.is_online));
+      setThreadLastSeen(res.last_seen_at ?? null);
+      if (isInitialThreadLoadRef.current) {
+        setMessages(res.messages);
+        setHasMore(Boolean(res.has_more));
+        isInitialThreadLoadRef.current = false;
+      } else {
+        setMessages((prev) => mergeLatestMessages(prev, res.messages));
       }
+      void loadConversations();
+    } catch {
+      // Ignore if offline
+    } finally {
+      setThreadLoading(false);
     }
-    void loadThread();
+  }, [isAuthenticated, effectiveConvId, selectedUsername, loadConversations]);
+
+  // Load selected thread (by conversationId OR username)
+  useEffect(() => {
+    if (!isAuthenticated || !activeThreadKey) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadThread();
+    });
     const interval = setInterval(() => {
       if (!document.hidden) void loadThread();
     }, 25_000);
@@ -194,58 +214,116 @@ export function MessagesPanel({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [isAuthenticated, effectiveConvId, selectedUsername, loadConversations]);
+  }, [isAuthenticated, activeThreadKey, loadThread]);
 
-  // Real-time WebSocket updates for active thread & conversation list
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    const wsUrl = getChatWebSocketUrl();
-    if (!wsUrl) return;
-    const ws = new WebSocket(wsUrl);
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === "new_message" && data.message) {
-          if (activeConvId && data.conversation_id === activeConvId) {
-            setMessages((prev) =>
-              prev.some((m) => m.message_id === data.message.message_id)
-                ? prev
-                : [...prev, data.message],
-            );
+  const sendEventRef = useRef<(payload: Record<string, unknown>) => boolean>(
+    () => false,
+  );
+
+  const handleWsEvent = useCallback(
+    (data: ChatWsEvent) => {
+      if (data.type === "new_message" && data.message) {
+        const incoming = data.message as DirectMessage;
+        if (activeConvId && data.conversation_id === activeConvId) {
+          setMessages((prev) =>
+            prev.some((m) => m.message_id === incoming.message_id)
+              ? prev
+              : mergeLatestMessages(prev, [incoming]),
+          );
+          if (
+            incoming.sender_id !== user?.user_id &&
+            typeof document !== "undefined" &&
+            !document.hidden
+          ) {
+            const sentViaWs = sendEventRef.current({
+              type: "mark_read",
+              conversation_id: activeConvId,
+            });
+            if (!sentViaWs) {
+              void messagesApi.markRead(activeConvId).catch(() => {});
+            }
           }
-          void loadConversations();
-        } else if (
-          data.type === "message_edited" &&
-          activeConvId &&
-          data.conversation_id === activeConvId &&
-          data.message
-        ) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.message_id === data.message.message_id ? data.message : m,
-            ),
-          );
-          void loadConversations();
-        } else if (
-          data.type === "messages_read" &&
-          activeConvId &&
-          data.conversation_id === activeConvId &&
-          data.reader_id !== user?.user_id
-        ) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.sender_id === user?.user_id ? { ...m, is_read: true } : m,
-            ),
-          );
         }
-      } catch {
-        // Ignore
+        void loadConversations();
+      } else if (
+        data.type === "message_edited" &&
+        activeConvId &&
+        data.conversation_id === activeConvId &&
+        data.message
+      ) {
+        const edited = data.message as DirectMessage;
+        setMessages((prev) =>
+          prev.map((m) => (m.message_id === edited.message_id ? edited : m)),
+        );
+        void loadConversations();
+      } else if (
+        data.type === "messages_read" &&
+        activeConvId &&
+        data.conversation_id === activeConvId &&
+        data.reader_id !== user?.user_id
+      ) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.sender_id === user?.user_id ? { ...m, is_read: true } : m,
+          ),
+        );
       }
-    };
-    return () => {
-      ws.close();
-    };
-  }, [isAuthenticated, activeConvId, user?.user_id, loadConversations]);
+    },
+    [activeConvId, user?.user_id, loadConversations],
+  );
+
+  const retryFailedOutbox = useCallback(async () => {
+    const entries = Array.from(failedPayloadsRef.current.entries());
+    for (const [tempId, payload] of entries) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.message_id === tempId ? { ...m, client_status: "sending" } : m,
+        ),
+      );
+      try {
+        const req = {
+          body: payload.body,
+          reply_to_id: payload.reply_to_id ?? undefined,
+        };
+        const sent = payload.convId
+          ? await messagesApi.sendToConversation(payload.convId, req)
+          : await messagesApi.sendTo(payload.username!, req);
+        failedPayloadsRef.current.delete(tempId);
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          return withoutTemp.some((m) => m.message_id === sent.message_id)
+            ? withoutTemp
+            : mergeLatestMessages(withoutTemp, [sent]);
+        });
+        void loadConversations();
+      } catch {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === tempId ? { ...m, client_status: "failed" } : m,
+          ),
+        );
+      }
+    }
+  }, [loadConversations]);
+
+  const handleResync = useCallback(() => {
+    void loadConversations();
+    if (activeThreadKey) {
+      void loadThread();
+    }
+    if (failedPayloadsRef.current.size > 0) {
+      void retryFailedOutbox();
+    }
+  }, [loadConversations, activeThreadKey, loadThread, retryFailedOutbox]);
+
+  const { connectionState, sendEvent } = useChatSocket({
+    enabled: isAuthenticated,
+    onEvent: handleWsEvent,
+    onResync: handleResync,
+  });
+  useEffect(() => {
+    sendEventRef.current = sendEvent;
+  }, [sendEvent]);
 
   useEffect(() => {
     if (skipNextAutoScrollRef.current) {
@@ -307,13 +385,49 @@ export function MessagesPanel({
     }
   }
 
+  async function retryMessage(msg: DirectMessage) {
+    const stored = failedPayloadsRef.current.get(msg.message_id);
+    const convId = stored?.convId ?? activeConvId;
+    const username = stored?.username ?? selectedUsername;
+    if (!convId && !username) return;
+    const req = {
+      body: stored?.body ?? msg.body,
+      reply_to_id: (stored?.reply_to_id ?? msg.reply_to_id) ?? undefined,
+    };
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.message_id === msg.message_id ? { ...m, client_status: "sending" } : m,
+      ),
+    );
+    try {
+      const sent = convId
+        ? await messagesApi.sendToConversation(convId, req)
+        : await messagesApi.sendTo(username!, req);
+      failedPayloadsRef.current.delete(msg.message_id);
+      setMessages((prev) => {
+        const withoutTemp = prev.filter((m) => m.message_id !== msg.message_id);
+        return withoutTemp.some((m) => m.message_id === sent.message_id)
+          ? withoutTemp
+          : mergeLatestMessages(withoutTemp, [sent]);
+      });
+      void loadConversations();
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.message_id === msg.message_id ? { ...m, client_status: "failed" } : m,
+        ),
+      );
+    }
+  }
+
   async function submitMessage() {
     const trimmed = draft.trim();
     if ((!trimmed && !stagedMedia) || sending || uploading) return;
-    setSending(true);
     setMediaError(null);
-    try {
-      if (editingMessage) {
+
+    if (editingMessage) {
+      setSending(true);
+      try {
         const updated = await messagesApi.editMessage(
           editingMessage.message_id,
           trimmed,
@@ -324,8 +438,72 @@ export function MessagesPanel({
         setDraft("");
         setEditingMessage(null);
         void loadConversations();
-        return;
+      } catch (err) {
+        setMediaError(
+          err instanceof Error ? err.message : "Failed to edit message.",
+        );
+      } finally {
+        setSending(false);
       }
+      return;
+    }
+
+    // Optimistic instant send for text-only messages
+    if (!stagedMedia && user) {
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const replyId = replyTo?.message_id ?? null;
+      const targetConvId = activeConvId;
+      const targetUsername = selectedUsername;
+      const optimistic: DirectMessage = {
+        message_id: tempId,
+        conversation_id: targetConvId ?? "",
+        sender_id: user.user_id,
+        sender_name: user.display_name,
+        sender_username: user.username,
+        body: trimmed,
+        message_type: "text",
+        reply_to_id: replyId,
+        is_read: false,
+        created_at: new Date().toISOString(),
+        client_status: "sending",
+      };
+      setMessages((prev) => [...prev, optimistic]);
+      setDraft("");
+      setReplyTo(null);
+
+      try {
+        const req = {
+          body: trimmed,
+          reply_to_id: replyId ?? undefined,
+        };
+        const sent = targetConvId
+          ? await messagesApi.sendToConversation(targetConvId, req)
+          : await messagesApi.sendTo(targetUsername!, req);
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          return withoutTemp.some((m) => m.message_id === sent.message_id)
+            ? withoutTemp
+            : mergeLatestMessages(withoutTemp, [sent]);
+        });
+        void loadConversations();
+      } catch {
+        failedPayloadsRef.current.set(tempId, {
+          body: trimmed,
+          reply_to_id: replyId,
+          convId: targetConvId,
+          username: targetUsername,
+        });
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === tempId ? { ...m, client_status: "failed" } : m,
+          ),
+        );
+      }
+      return;
+    }
+
+    setSending(true);
+    try {
       let mediaPayload:
         | {
             message_type: "image" | "video";
@@ -356,7 +534,7 @@ export function MessagesPanel({
       setMessages((prev) =>
         prev.some((m) => m.message_id === sent.message_id)
           ? prev
-          : [...prev, sent],
+          : mergeLatestMessages(prev, [sent]),
       );
       setDraft("");
       clearStagedMedia();
@@ -753,6 +931,7 @@ export function MessagesPanel({
       ) : inActiveThread ? (
         /* Active Conversation Thread */
         <div className="relative flex flex-1 flex-col overflow-hidden">
+          <ConnectionStatusBar state={connectionState} />
           {stagedMedia && (
             <MediaPreviewScreen
               staged={stagedMedia}
@@ -820,6 +999,7 @@ export function MessagesPanel({
                         setEditingMessage(msg);
                         setDraft(msg.body || "");
                       }}
+                      onRetry={(msg) => void retryMessage(msg)}
                       showReadReceipt={threadType === "dm"}
                     />
                   </div>

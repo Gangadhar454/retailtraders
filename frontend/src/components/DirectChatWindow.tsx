@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
 import {
+  ConnectionStatusBar,
   EditBanner,
   EmojiPickerPopover,
   MediaPreviewScreen,
@@ -21,9 +22,10 @@ import {
   isSameDay,
 } from "@/components/ChatMessageBubble";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { getChatWebSocketUrl, mediaApi, messagesApi, socialApi } from "@/lib/api";
+import { mediaApi, messagesApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type { DirectMessage, PublicUser } from "@/lib/types";
+import { type ChatWsEvent, useChatSocket } from "@/lib/useChatSocket";
 
 interface DirectChatWindowProps {
   peer: PublicUser;
@@ -69,103 +71,163 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   const [error, setError] = useState<string | null>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isInitialLoadRef = useRef(true);
+  const failedPayloadsRef = useRef<
+    Map<string, { body: string; reply_to_id?: string | null }>
+  >(new Map());
+
+  useEffect(() => {
+    isInitialLoadRef.current = true;
+  }, [peer.username]);
+
+  const loadThread = useCallback(async () => {
+    if (!isAuthenticated) {
+      try {
+        const p = await socialApi.presence(peer.username);
+        setIsOnline(p.is_online);
+        setLastSeenAt(p.last_seen_at);
+      } catch {
+        // Ignore
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    try {
+      const res = await messagesApi.threadWith(peer.username, 40);
+      setConversationId(res.conversation_id);
+      setLoadedPeer(peer.username);
+      if (isInitialLoadRef.current) {
+        setMessages(res.messages);
+        setHasMore(Boolean(res.has_more));
+        isInitialLoadRef.current = false;
+      } else {
+        setMessages((prev) => mergeLatestMessages(prev, res.messages));
+      }
+      setIsOnline(Boolean(res.is_online));
+      setLastSeenAt(res.last_seen_at ?? null);
+      setError(null);
+    } catch {
+      setError("Could not load conversation.");
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated, peer.username]);
 
   useEffect(() => {
     let cancelled = false;
-    let isInitial = true;
-    async function load() {
-      if (!isAuthenticated) {
-        try {
-          const p = await socialApi.presence(peer.username);
-          if (!cancelled) {
-            setIsOnline(p.is_online);
-            setLastSeenAt(p.last_seen_at);
-          }
-        } catch {
-          // Ignore
-        }
-        return;
-      }
-      try {
-        const res = await messagesApi.threadWith(peer.username, 40);
-        if (!cancelled) {
-          setConversationId(res.conversation_id);
-          setLoadedPeer(peer.username);
-          if (isInitial) {
-            setMessages(res.messages);
-            setHasMore(Boolean(res.has_more));
-            isInitial = false;
-          } else {
-            setMessages((prev) => mergeLatestMessages(prev, res.messages));
-          }
-          setIsOnline(Boolean(res.is_online));
-          setLastSeenAt(res.last_seen_at ?? null);
-          setError(null);
-        }
-      } catch {
-        if (!cancelled) setError("Could not load conversation.");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    void load();
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadThread();
+    });
     const interval = setInterval(() => {
-      if (!document.hidden) void load();
+      if (!document.hidden) void loadThread();
     }, 25_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [isAuthenticated, peer.username]);
+  }, [loadThread]);
 
-  // Real-time WebSocket updates
-  useEffect(() => {
-    if (!isAuthenticated || !conversationId) return;
-    const wsUrl = getChatWebSocketUrl();
-    if (!wsUrl) return;
-    const ws = new WebSocket(wsUrl);
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
+  const sendEventRef = useRef<(payload: Record<string, unknown>) => boolean>(
+    () => false,
+  );
+
+  const handleWsEvent = useCallback(
+    (data: ChatWsEvent) => {
+      if (
+        data.type === "new_message" &&
+        data.conversation_id === conversationId &&
+        data.message
+      ) {
+        const incoming = data.message as DirectMessage;
+        setMessages((prev) =>
+          prev.some((m) => m.message_id === incoming.message_id)
+            ? prev
+            : mergeLatestMessages(prev, [incoming]),
+        );
         if (
-          data.type === "new_message" &&
-          data.conversation_id === conversationId &&
-          data.message
+          incoming.sender_id !== user?.user_id &&
+          typeof document !== "undefined" &&
+          !document.hidden &&
+          conversationId
         ) {
-          setMessages((prev) =>
-            prev.some((m) => m.message_id === data.message.message_id)
-              ? prev
-              : [...prev, data.message],
-          );
-        } else if (
-          data.type === "message_edited" &&
-          data.conversation_id === conversationId &&
-          data.message
-        ) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.message_id === data.message.message_id ? data.message : m,
-            ),
-          );
-        } else if (
-          data.type === "messages_read" &&
-          data.conversation_id === conversationId &&
-          data.reader_id !== user?.user_id
-        ) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.sender_id === user?.user_id ? { ...m, is_read: true } : m,
-            ),
-          );
+          const sentViaWs = sendEventRef.current({
+            type: "mark_read",
+            conversation_id: conversationId,
+          });
+          if (!sentViaWs) {
+            void messagesApi.markRead(conversationId).catch(() => {});
+          }
         }
-      } catch {
-        // Ignore
+      } else if (
+        data.type === "message_edited" &&
+        data.conversation_id === conversationId &&
+        data.message
+      ) {
+        const edited = data.message as DirectMessage;
+        setMessages((prev) =>
+          prev.map((m) => (m.message_id === edited.message_id ? edited : m)),
+        );
+      } else if (
+        data.type === "messages_read" &&
+        data.conversation_id === conversationId &&
+        data.reader_id !== user?.user_id
+      ) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.sender_id === user?.user_id ? { ...m, is_read: true } : m,
+          ),
+        );
       }
-    };
-    return () => {
-      ws.close();
-    };
-  }, [isAuthenticated, conversationId, user?.user_id]);
+    },
+    [conversationId, user?.user_id],
+  );
+
+  const retryFailedOutbox = useCallback(async () => {
+    const entries = Array.from(failedPayloadsRef.current.entries());
+    for (const [tempId, payload] of entries) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.message_id === tempId ? { ...m, client_status: "sending" } : m,
+        ),
+      );
+      try {
+        const sent = await messagesApi.sendTo(peer.username, {
+          body: payload.body,
+          reply_to_id: payload.reply_to_id ?? undefined,
+        });
+        failedPayloadsRef.current.delete(tempId);
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          return withoutTemp.some((m) => m.message_id === sent.message_id)
+            ? withoutTemp
+            : mergeLatestMessages(withoutTemp, [sent]);
+        });
+      } catch {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === tempId ? { ...m, client_status: "failed" } : m,
+          ),
+        );
+      }
+    }
+  }, [peer.username]);
+
+  const handleResync = useCallback(() => {
+    void loadThread();
+    if (failedPayloadsRef.current.size > 0) {
+      void retryFailedOutbox();
+    }
+  }, [loadThread, retryFailedOutbox]);
+
+  const { connectionState, sendEvent } = useChatSocket({
+    enabled: isAuthenticated && Boolean(conversationId),
+    onEvent: handleWsEvent,
+    onResync: handleResync,
+  });
+  useEffect(() => {
+    sendEventRef.current = sendEvent;
+  }, [sendEvent]);
 
   useEffect(() => {
     if (skipNextAutoScrollRef.current) {
@@ -216,13 +278,45 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
     }
   }
 
+  async function retryMessage(msg: DirectMessage) {
+    const payload = failedPayloadsRef.current.get(msg.message_id) ?? {
+      body: msg.body,
+      reply_to_id: msg.reply_to_id,
+    };
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.message_id === msg.message_id ? { ...m, client_status: "sending" } : m,
+      ),
+    );
+    try {
+      const sent = await messagesApi.sendTo(peer.username, {
+        body: payload.body,
+        reply_to_id: payload.reply_to_id ?? undefined,
+      });
+      failedPayloadsRef.current.delete(msg.message_id);
+      setMessages((prev) => {
+        const withoutTemp = prev.filter((m) => m.message_id !== msg.message_id);
+        return withoutTemp.some((m) => m.message_id === sent.message_id)
+          ? withoutTemp
+          : mergeLatestMessages(withoutTemp, [sent]);
+      });
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.message_id === msg.message_id ? { ...m, client_status: "failed" } : m,
+        ),
+      );
+    }
+  }
+
   async function sendText(text: string) {
     const trimmed = text.trim();
     if ((!trimmed && !stagedMedia) || sending || uploading) return;
-    setSending(true);
     setError(null);
-    try {
-      if (editingMessage) {
+
+    if (editingMessage) {
+      setSending(true);
+      try {
         const updated = await messagesApi.editMessage(
           editingMessage.message_id,
           trimmed,
@@ -232,8 +326,67 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         );
         setDraft("");
         setEditingMessage(null);
-        return;
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to edit message. Please try again.",
+        );
+      } finally {
+        setSending(false);
       }
+      return;
+    }
+
+    // Optimistic instant send for text-only messages
+    if (!stagedMedia && user) {
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const replyId = replyTo?.message_id ?? null;
+      const optimistic: DirectMessage = {
+        message_id: tempId,
+        conversation_id: conversationId ?? "",
+        sender_id: user.user_id,
+        sender_name: user.display_name,
+        sender_username: user.username,
+        recipient_id: peer.user_id,
+        body: trimmed,
+        message_type: "text",
+        reply_to_id: replyId,
+        is_read: false,
+        created_at: new Date().toISOString(),
+        client_status: "sending",
+      };
+      setMessages((prev) => [...prev, optimistic]);
+      setDraft("");
+      setReplyTo(null);
+
+      try {
+        const sent = await messagesApi.sendTo(peer.username, {
+          body: trimmed,
+          reply_to_id: replyId ?? undefined,
+        });
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          return withoutTemp.some((m) => m.message_id === sent.message_id)
+            ? withoutTemp
+            : mergeLatestMessages(withoutTemp, [sent]);
+        });
+      } catch {
+        failedPayloadsRef.current.set(tempId, {
+          body: trimmed,
+          reply_to_id: replyId,
+        });
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.message_id === tempId ? { ...m, client_status: "failed" } : m,
+          ),
+        );
+      }
+      return;
+    }
+
+    setSending(true);
+    try {
       let mediaPayload:
         | {
             message_type: "image" | "video";
@@ -261,7 +414,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
       setMessages((prev) =>
         prev.some((m) => m.message_id === sent.message_id)
           ? prev
-          : [...prev, sent],
+          : mergeLatestMessages(prev, [sent]),
       );
       setDraft("");
       clearStagedMedia();
@@ -426,6 +579,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         </div>
       ) : (
         <div className="relative flex flex-1 flex-col overflow-hidden">
+          <ConnectionStatusBar state={connectionState} />
           {stagedMedia && (
             <MediaPreviewScreen
               staged={stagedMedia}
@@ -505,6 +659,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
                         setEditingMessage(msg);
                         setDraft(msg.body || "");
                       }}
+                      onRetry={(msg) => void retryMessage(msg)}
                       showReadReceipt={true}
                     />
                   </div>

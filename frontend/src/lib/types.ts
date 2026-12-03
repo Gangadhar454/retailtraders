@@ -310,6 +310,7 @@ export interface DirectMessage {
   is_read: boolean;
   edited_at?: string | null;
   created_at: string;
+  client_status?: "sending" | "failed";
 }
 
 export interface GroupMember {

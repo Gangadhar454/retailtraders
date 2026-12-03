@@ -118,6 +118,7 @@ export function ChatMessageBubble({
   replyToMessage = null,
   onReply,
   onEdit,
+  onRetry,
   showReadReceipt = false,
 }: {
   message: DirectMessage;
@@ -127,6 +128,7 @@ export function ChatMessageBubble({
   replyToMessage?: DirectMessage | null;
   onReply?: (m: DirectMessage) => void;
   onEdit?: (m: DirectMessage) => void;
+  onRetry?: (m: DirectMessage) => void;
   showReadReceipt?: boolean;
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -155,7 +157,22 @@ export function ChatMessageBubble({
     >
       {message.edited_at && <span className="italic">edited</span>}
       <span>{shortTime(message.created_at)}</span>
-      {mine && showReadReceipt && (
+      {mine && message.client_status === "sending" && (
+        <span title="Sending..." className="opacity-75">
+          ⏱
+        </span>
+      )}
+      {mine && message.client_status === "failed" && (
+        <button
+          type="button"
+          onClick={() => onRetry?.(message)}
+          title="Failed to send. Tap to retry"
+          className="font-semibold text-rose-300 underline decoration-rose-300/80 hover:text-white cursor-pointer"
+        >
+          Failed · Retry
+        </button>
+      )}
+      {mine && !message.client_status && showReadReceipt && (
         <span
           title={message.is_read ? "Read" : "Sent"}
           className={`font-bold ${
