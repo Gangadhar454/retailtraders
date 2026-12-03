@@ -739,17 +739,26 @@ export function Nav() {
               {isAuthenticated && user && (
                 <div className="mt-2 border-t border-white/10 pt-3">
                   <div className="flex items-center gap-2.5 px-3 py-2">
-                    <span
-                      className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold"
-                      style={{
-                        background: avatarTint(
-                          user.avatar_seed || user.username,
-                        ),
-                        color: avatarInk(user.avatar_seed || user.username),
-                      }}
-                    >
-                      {initials(user.display_name)}
-                    </span>
+                    {user.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={user.avatar_url}
+                        alt={user.display_name}
+                        className="h-8 w-8 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-bold"
+                        style={{
+                          background: avatarTint(
+                            user.avatar_seed || user.username,
+                          ),
+                          color: avatarInk(user.avatar_seed || user.username),
+                        }}
+                      >
+                        {initials(user.display_name)}
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-semibold text-white">
                         {user.display_name}
@@ -817,6 +826,81 @@ export function Nav() {
         open={editProfileOpen}
         onClose={() => setEditProfileOpen(false)}
       />
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface/95 px-1 py-1.5 backdrop-blur-md lg:hidden"
+      >
+        <Link
+          href="/"
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10.5px] font-semibold ${
+            isActive("/") ? "text-brand" : "text-muted hover:text-foreground"
+          }`}
+        >
+          <NavIcon type="home" />
+          <span>Feed</span>
+        </Link>
+        <Link
+          href="/leaderboard"
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10.5px] font-semibold ${
+            isActive("/leaderboard")
+              ? "text-brand"
+              : "text-muted hover:text-foreground"
+          }`}
+        >
+          <NavIcon type="trophy" />
+          <span>Leaders</span>
+        </Link>
+        <Link
+          href="/community"
+          className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10.5px] font-semibold ${
+            isActive("/community")
+              ? "text-brand"
+              : "text-muted hover:text-foreground"
+          }`}
+        >
+          <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+            <path
+              d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>Chat</span>
+        </Link>
+        {isAuthenticated ? (
+          <Link
+            href="/publish"
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10.5px] font-semibold ${
+              isActive("/publish")
+                ? "text-brand"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            <NavIcon type="upload" />
+            <span>Publish</span>
+          </Link>
+        ) : (
+          <Link
+            href="/login"
+            className="flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10.5px] font-bold text-brand"
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4">
+              <path
+                d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Sign in</span>
+          </Link>
+        )}
+      </nav>
     </header>
   );
 }

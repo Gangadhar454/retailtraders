@@ -38,6 +38,7 @@ export function Dashboard() {
   );
   const [directChatPeer, setDirectChatPeer] = useState<PublicUser | null>(null);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"feed" | "chat" | "leaders">("feed");
 
   const queryKey = `${filter}:${sort}`;
   const queryKeyRef = useRef(queryKey);
@@ -158,17 +159,45 @@ export function Dashboard() {
   }
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6">
+    <div className="mx-auto max-w-[1600px] space-y-4 px-3.5 py-4 pb-24 sm:space-y-5 sm:px-6 sm:py-5 lg:pb-6">
       {/* Top Hero & 4 KPI Cards */}
       <HeroKpiBanner
         sentiment={summary.data?.sentiment ?? null}
         loading={summary.loading && !summary.data}
       />
 
+      {/* Mobile Tab Switcher (< lg) */}
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface p-1 shadow-2xs lg:hidden">
+        {(
+          [
+            { id: "feed", label: "Live Feed" },
+            { id: "chat", label: "Trader Chat" },
+            { id: "leaders", label: "Top Traders" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setMobileTab(tab.id)}
+            className={`rounded-lg py-2 text-[12.5px] font-semibold transition-colors cursor-pointer ${
+              mobileTab === tab.id
+                ? "bg-brand text-white shadow-2xs"
+                : "text-ink-soft hover:text-foreground"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {/* 3-Column Main Dashboard Grid */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         {/* Left Column: Top 5 Traders All-Time & Top 5 Traders Today (Verified) */}
-        <aside className="space-y-5 lg:col-span-3">
+        <aside
+          className={`space-y-5 lg:col-span-3 ${
+            mobileTab === "leaders" ? "block" : "hidden lg:block"
+          }`}
+        >
           <TopTradersCard
             title="Top 5 Traders All-Time (Verified)"
             icon="trophy"
@@ -188,7 +217,11 @@ export function Dashboard() {
         </aside>
 
         {/* Center Column: Community Feed */}
-        <main className="lg:col-span-6">
+        <main
+          className={`lg:col-span-6 ${
+            mobileTab === "feed" ? "block" : "hidden lg:block"
+          }`}
+        >
           <CommunityFeed
             entries={entries}
             topPerformer={topPerformerToday}
@@ -206,7 +239,11 @@ export function Dashboard() {
         </main>
 
         {/* Right Column: Dedicated Messages Panel (No Online Traders) */}
-        <aside className="lg:col-span-3 lg:sticky lg:top-20">
+        <aside
+          className={`lg:col-span-3 lg:sticky lg:top-20 ${
+            mobileTab === "chat" ? "block" : "hidden lg:block"
+          }`}
+        >
           <MessagesPanel
             activeChatUsername={activeChatUsername}
             onSelectChat={(u) => setActiveChatUsername(u)}
@@ -246,12 +283,12 @@ export function Dashboard() {
         </Link>
       </section>
 
-      {/* Floating Quick Chat Bubble */}
+      {/* Floating Quick Chat Bubble (Desktop) */}
       <button
         type="button"
         onClick={() => setChatDrawerOpen((prev) => !prev)}
         aria-label="Open Messages"
-        className="fixed bottom-5 right-5 z-40 grid h-13 w-13 place-items-center rounded-full bg-brand text-white shadow-lg shadow-blue-950/30 transition-transform hover:scale-105 hover:bg-brand-dark cursor-pointer"
+        className="fixed bottom-5 right-5 z-40 hidden h-13 w-13 place-items-center rounded-full bg-brand text-white shadow-lg shadow-blue-950/30 transition-transform hover:scale-105 hover:bg-brand-dark cursor-pointer lg:grid"
       >
         <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6">
           <path

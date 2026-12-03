@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
+
 import { AnimatedNumber } from "@/components/AnimatedNumber";
+import { useAuth } from "@/components/AuthProvider";
 import { pnlTone } from "@/lib/format";
 import type { Sentiment } from "@/lib/types";
 
@@ -17,6 +20,7 @@ export function HeroKpiBanner({
   verifiedPnlToday,
   tradersInProfitPct,
 }: HeroKpiBannerProps) {
+  const { isAuthenticated } = useAuth();
   const todayPnl = sentiment?.net_pnl_total ?? 0;
   const verifiedTotal =
     verifiedPnlToday ?? sentiment?.verified_net_pnl ?? 0;
@@ -47,19 +51,45 @@ export function HeroKpiBanner({
         <div className="absolute inset-0 bg-gradient-to-r from-[#0B1F44] via-[#122D61]/75 to-transparent" />
       </div>
 
-      <div className="relative z-10 flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-        {/* Welcome Copy */}
-        <div className="shrink-0">
-          <h1 className="text-[22px] font-bold tracking-tight text-white sm:text-[25px]">
+      <div className="relative z-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+        {/* Welcome Copy & First-Time Visitor CTA */}
+        <div className="max-w-md shrink-0">
+          <h1 className="text-[20px] font-bold tracking-tight text-white sm:text-[25px]">
             Welcome to <span className="text-[#60A5FA]">NetPnL</span>
           </h1>
-          <p className="mt-1 text-[13px] font-medium text-blue-100/85">
-            India&apos;s growing community of smart traders
+          <p className="mt-1 text-[12.5px] font-medium text-blue-100/90 sm:text-[13px]">
+            Verified broker P&amp;L, live leaderboard &amp; real-time trader chat
           </p>
+
+          {!isAuthenticated && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Link
+                href="/register"
+                className="rounded-xl bg-[#1D63ED] px-3.5 py-2 text-[12.5px] font-semibold text-white shadow-sm hover:bg-[#154EC4] transition-colors"
+              >
+                Join Free &amp; Sign In
+              </Link>
+              <Link
+                href="/community"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-[12.5px] font-semibold text-white backdrop-blur-xs hover:bg-white/20 transition-colors"
+              >
+                <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+                  <path
+                    d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                Chat &amp; Communities
+              </Link>
+            </div>
+          )}
         </div>
 
-        {/* 4 Floating White KPI Cards */}
-        <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 4 Floating White KPI Cards (2x2 compact on mobile, 4-col on lg) */}
+        <div className="grid flex-1 grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
           {/* 1. Today's Community P&L */}
           <div className="flex items-start gap-3 rounded-xl bg-white/95 backdrop-blur-sm p-3.5 text-slate-900 shadow-md dark:bg-surface/95 dark:text-foreground">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-[#1D63ED] dark:bg-brand-soft">
