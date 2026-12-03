@@ -122,7 +122,8 @@ export function EditProfileModal({
   const seed = user.avatar_seed || user.username;
   const isChanged =
     displayName.trim() !== (user.display_name || "") ||
-    bio.trim() !== (user.bio || "");
+    bio.trim() !== (user.bio || "") ||
+    avatarUrl !== (user.avatar_url ?? null);
 
   return (
     <AnimatePresence>
