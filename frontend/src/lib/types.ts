@@ -240,6 +240,7 @@ export interface UserCard {
   username: string;
   display_name: string;
   avatar_seed: string;
+  avatar_url?: string | null;
   bio: string | null;
   created_at: string;
   is_verified_publisher: boolean;
@@ -263,6 +264,7 @@ export interface FollowUser {
   username: string;
   display_name: string;
   avatar_seed: string;
+  avatar_url?: string | null;
   bio: string | null;
   created_at: string;
   is_verified_publisher: boolean;

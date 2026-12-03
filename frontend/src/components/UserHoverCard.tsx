@@ -439,15 +439,24 @@ export function UserHoverCard({
                     onClick={() => setIsOpen(false)}
                     className="shrink-0 transition-transform active:scale-95"
                   >
-                    <span
-                      className="grid h-12 w-12 place-items-center rounded-lg text-sm font-bold shadow-2xs"
-                      style={{
-                        background: avatarTint(seed),
-                        color: avatarInk(seed),
-                      }}
-                    >
-                      {initials(displayName)}
-                    </span>
+                    {card?.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={card.avatar_url}
+                        alt={displayName}
+                        className="h-12 w-12 rounded-lg object-cover shadow-2xs"
+                      />
+                    ) : (
+                      <span
+                        className="grid h-12 w-12 place-items-center rounded-lg text-sm font-bold shadow-2xs"
+                        style={{
+                          background: avatarTint(seed),
+                          color: avatarInk(seed),
+                        }}
+                      >
+                        {initials(displayName)}
+                      </span>
+                    )}
                   </Link>
 
                   {/* Action Button */}

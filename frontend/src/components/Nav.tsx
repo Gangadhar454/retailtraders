@@ -495,15 +495,24 @@ export function Nav() {
                 aria-expanded={userMenuOpen}
                 aria-haspopup="true"
               >
-                <span
-                  className="grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold shadow-2xs"
-                  style={{
-                    background: avatarTint(user.avatar_seed || user.username),
-                    color: avatarInk(user.avatar_seed || user.username),
-                  }}
-                >
-                  {initials(user.display_name)}
-                </span>
+                {user.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatar_url}
+                    alt={user.display_name}
+                    className="h-7 w-7 rounded-full object-cover shadow-2xs"
+                  />
+                ) : (
+                  <span
+                    className="grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold shadow-2xs"
+                    style={{
+                      background: avatarTint(user.avatar_seed || user.username),
+                      color: avatarInk(user.avatar_seed || user.username),
+                    }}
+                  >
+                    {initials(user.display_name)}
+                  </span>
+                )}
                 <span className="hidden max-w-24 truncate text-[12.5px] font-semibold text-white xl:inline">
                   {user.display_name}
                 </span>

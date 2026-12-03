@@ -7,9 +7,10 @@ import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { AvatarCropModal } from "@/components/AvatarCropModal";
 import { MessagesPanel } from "@/components/MessagesPanel";
+import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { communitiesApi, mediaApi, publicApi, socialApi } from "@/lib/api";
-import { avatarInk, avatarTint, formatINR, initials, pnlTone } from "@/lib/format";
+import { formatINR, initials, pnlTone } from "@/lib/format";
 import type { CommunityItem, LeaderboardEntry, PublicUser } from "@/lib/types";
 
 function CommunityContent() {
@@ -499,15 +500,7 @@ function CommunityContent() {
                       className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-alt transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[12px] font-bold"
-                          style={{
-                            background: avatarTint(t.avatar_seed || t.username),
-                            color: avatarInk(t.avatar_seed || t.username),
-                          }}
-                        >
-                          {initials(t.display_name)}
-                        </span>
+                        <UserAvatar user={t} className="h-10 w-10 text-[12px]" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <Link
@@ -553,19 +546,10 @@ function CommunityContent() {
                       className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-alt transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[12px] font-bold"
-                          style={{
-                            background: avatarTint(
-                              entry.user.avatar_seed || entry.user.username,
-                            ),
-                            color: avatarInk(
-                              entry.user.avatar_seed || entry.user.username,
-                            ),
-                          }}
-                        >
-                          {initials(entry.user.display_name)}
-                        </span>
+                        <UserAvatar
+                          user={entry.user}
+                          className="h-10 w-10 text-[12px]"
+                        />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <Link

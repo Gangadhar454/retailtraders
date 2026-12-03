@@ -140,19 +140,28 @@ export function TopTradersCard({
               >
                 <RankBadge rank={idx + 1} />
 
-                <span
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-bold"
-                  style={{
-                    background: avatarTint(
-                      entry.user.avatar_seed || entry.user.username,
-                    ),
-                    color: avatarInk(
-                      entry.user.avatar_seed || entry.user.username,
-                    ),
-                  }}
-                >
-                  {initials(entry.user.display_name)}
-                </span>
+                {entry.user.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={entry.user.avatar_url}
+                    alt={entry.user.display_name}
+                    className="h-8 w-8 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <span
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-bold"
+                    style={{
+                      background: avatarTint(
+                        entry.user.avatar_seed || entry.user.username,
+                      ),
+                      color: avatarInk(
+                        entry.user.avatar_seed || entry.user.username,
+                      ),
+                    }}
+                  >
+                    {initials(entry.user.display_name)}
+                  </span>
+                )}
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">

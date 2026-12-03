@@ -341,3 +341,93 @@ export function EditBanner({
     </div>
   );
 }
+
+type ResizeDir = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+export function ResizeHandles({
+  size,
+  onResize,
+  minW = 340,
+  minH = 340,
+  mode = "centered",
+}: {
+  size: { w: number; h: number };
+  onResize: (next: { w: number; h: number }) => void;
+  minW?: number;
+  minH?: number;
+  mode?: "centered" | "bottom-right";
+}) {
+  const dragRef = useRef<{
+    dir: ResizeDir;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+
+  function startDrag(dir: ResizeDir, e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { dir, x: e.clientX, y: e.clientY, w: size.w, h: size.h };
+  }
+
+  function onMove(e: React.PointerEvent<HTMLDivElement>) {
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    const mult = mode === "centered" ? 2 : 1;
+    let nextW = d.w;
+    let nextH = d.h;
+
+    if (d.dir.includes("e")) nextW = d.w + dx * mult;
+    if (d.dir.includes("w")) nextW = d.w - dx * mult;
+    if (d.dir.includes("s")) nextH = d.h + dy * mult;
+    if (d.dir.includes("n")) nextH = d.h - dy * mult;
+
+    const maxW = typeof window !== "undefined" ? window.innerWidth - 24 : 1400;
+    const maxH = typeof window !== "undefined" ? window.innerHeight - 24 : 900;
+    onResize({
+      w: Math.round(Math.min(maxW, Math.max(minW, nextW))),
+      h: Math.round(Math.min(maxH, Math.max(minH, nextH))),
+    });
+  }
+
+  function endDrag() {
+    dragRef.current = null;
+  }
+
+  const handles: { dir: ResizeDir; cls: string }[] =
+    mode === "bottom-right"
+      ? [
+          { dir: "n", cls: "top-0 left-3 right-3 h-1.5 cursor-ns-resize" },
+          { dir: "w", cls: "top-3 bottom-3 left-0 w-1.5 cursor-ew-resize" },
+          { dir: "nw", cls: "top-0 left-0 h-3 w-3 cursor-nwse-resize" },
+        ]
+      : [
+          { dir: "n", cls: "top-0 left-3 right-3 h-1.5 cursor-ns-resize" },
+          { dir: "s", cls: "bottom-0 left-3 right-3 h-1.5 cursor-ns-resize" },
+          { dir: "e", cls: "top-3 bottom-3 right-0 w-1.5 cursor-ew-resize" },
+          { dir: "w", cls: "top-3 bottom-3 left-0 w-1.5 cursor-ew-resize" },
+          { dir: "nw", cls: "top-0 left-0 h-3 w-3 cursor-nwse-resize" },
+          { dir: "ne", cls: "top-0 right-0 h-3 w-3 cursor-nesw-resize" },
+          { dir: "sw", cls: "bottom-0 left-0 h-3 w-3 cursor-nesw-resize" },
+          { dir: "se", cls: "bottom-0 right-0 h-3 w-3 cursor-nwse-resize" },
+        ];
+
+  return (
+    <>
+      {handles.map((h) => (
+        <div
+          key={h.dir}
+          onPointerDown={(e) => startDrag(h.dir, e)}
+          onPointerMove={onMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          className={`absolute z-40 touch-none ${h.cls}`}
+        />
+      ))}
+    </>
+  );
+}

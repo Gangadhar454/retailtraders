@@ -456,6 +456,7 @@ class FollowUserOut(BaseModel):
     username: str
     display_name: str
     avatar_seed: str = ""
+    avatar_url: str | None = None
     bio: str | None = None
     created_at: UtcDateTime
     is_verified_publisher: bool = False
@@ -475,6 +476,7 @@ class UserCardResponse(BaseModel):
     username: str
     display_name: str
     avatar_seed: str = ""
+    avatar_url: str | None = None
     bio: str | None = None
     created_at: UtcDateTime
     is_verified_publisher: bool = False

@@ -9,6 +9,7 @@ import {
   EmojiPickerPopover,
   MediaPreviewScreen,
   ReplyBanner,
+  ResizeHandles,
   stageChatMedia,
   type StagedMedia,
 } from "@/components/ChatComposerExtras";
@@ -59,6 +60,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [boxSize, setBoxSize] = useState({ w: 370, h: 430 });
   const [error, setError] = useState<string | null>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -257,10 +259,19 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
 
   return (
     <div
-      className={`fixed bottom-5 right-5 z-50 flex w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl transition-all ${
-        expanded ? "max-w-[560px]" : "max-w-[370px]"
-      }`}
+      style={{
+        width: `min(${boxSize.w}px, calc(100vw - 24px))`,
+        height: `min(${boxSize.h}px, calc(100vh - 28px))`,
+      }}
+      className="fixed bottom-5 right-5 z-[90] flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl"
     >
+      <ResizeHandles
+        size={boxSize}
+        onResize={setBoxSize}
+        minW={320}
+        minH={340}
+        mode="bottom-right"
+      />
       {/* Person Header (1-on-1 DM style) */}
       <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-4 py-3 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -308,7 +319,11 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => {
+              const next = !expanded;
+              setExpanded(next);
+              setBoxSize(next ? { w: 560, h: 580 } : { w: 370, h: 430 });
+            }}
             title={expanded ? "Shrink chat" : "Enlarge chat"}
             aria-label={expanded ? "Shrink chat" : "Enlarge chat"}
             className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 cursor-pointer"
@@ -370,7 +385,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           </Link>
         </div>
       ) : (
-        <div className="relative flex flex-col">
+        <div className="relative flex flex-1 flex-col overflow-hidden">
           {stagedMedia && (
             <MediaPreviewScreen
               staged={stagedMedia}
@@ -383,9 +398,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           )}
           <div
             ref={messagesListRef}
-            className={`flex flex-col gap-2.5 overflow-y-auto bg-surface-alt/50 p-3.5 ${
-              expanded ? "h-[60vh] max-h-[540px]" : "h-80"
-            }`}
+            className="flex flex-1 flex-col gap-2.5 overflow-y-auto bg-surface-alt/50 p-3.5"
           >
             {loading || loadedPeer !== peer.username ? (
               <div className="flex flex-1 items-center justify-center text-[12.5px] text-muted">

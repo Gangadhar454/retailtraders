@@ -255,6 +255,7 @@ async def get_user_card(
         username=user.username,
         display_name=user.display_name,
         avatar_seed=user.avatar_seed or user.username,
+        avatar_url=user.avatar_url,
         bio=user.bio,
         created_at=user.created_at,
         is_verified_publisher=is_verified_pub,

@@ -247,12 +247,21 @@ export function ProfileView({ username }: { username: string }) {
         className="card p-5 sm:p-6"
       >
         <div className="flex flex-wrap items-start gap-5">
-          <span
-            className="grid h-16 w-16 shrink-0 place-items-center rounded-lg text-xl font-semibold"
-            style={{ background: avatarTint(seed), color: avatarInk(seed) }}
-          >
-            {initials(user.display_name)}
-          </span>
+          {user.avatar_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={user.avatar_url}
+              alt={user.display_name}
+              className="h-16 w-16 shrink-0 rounded-lg object-cover"
+            />
+          ) : (
+            <span
+              className="grid h-16 w-16 shrink-0 place-items-center rounded-lg text-xl font-semibold"
+              style={{ background: avatarTint(seed), color: avatarInk(seed) }}
+            >
+              {initials(user.display_name)}
+            </span>
+          )}
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">

@@ -117,19 +117,28 @@ function FeedPostCard({
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <Link href={`/u/${entry.user.username}`} className="shrink-0">
-            <span
-              className="grid h-10 w-10 place-items-center rounded-full text-[12px] font-bold"
-              style={{
-                background: avatarTint(
-                  entry.user.avatar_seed || entry.user.username,
-                ),
-                color: avatarInk(
-                  entry.user.avatar_seed || entry.user.username,
-                ),
-              }}
-            >
-              {initials(entry.user.display_name)}
-            </span>
+            {entry.user.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={entry.user.avatar_url}
+                alt={entry.user.display_name}
+                className="h-10 w-10 rounded-full object-cover"
+              />
+            ) : (
+              <span
+                className="grid h-10 w-10 place-items-center rounded-full text-[12px] font-bold"
+                style={{
+                  background: avatarTint(
+                    entry.user.avatar_seed || entry.user.username,
+                  ),
+                  color: avatarInk(
+                    entry.user.avatar_seed || entry.user.username,
+                  ),
+                }}
+              >
+                {initials(entry.user.display_name)}
+              </span>
+            )}
           </Link>
 
           <div className="min-w-0">

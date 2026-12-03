@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useAuth } from "@/components/AuthProvider";
 import { AvatarCropModal } from "@/components/AvatarCropModal";
@@ -10,6 +11,7 @@ import {
   EmojiPickerPopover,
   MediaPreviewScreen,
   ReplyBanner,
+  ResizeHandles,
   stageChatMedia,
   type StagedMedia,
 } from "@/components/ChatComposerExtras";
@@ -103,6 +105,7 @@ export function MessagesPanel({
   const [uploadingGroupAvatar, setUploadingGroupAvatar] = useState(false);
   const [groupCropFile, setGroupCropFile] = useState<File | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [modalSize, setModalSize] = useState({ w: 780, h: 620 });
   const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
   const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
@@ -452,23 +455,33 @@ export function MessagesPanel({
     </svg>
   );
 
-  return (
-    <>
+  const panelNode = (
+    <section
+      style={
+        expanded
+          ? {
+              width: `min(${modalSize.w}px, calc(100vw - 24px))`,
+              height: `min(${modalSize.h}px, calc(100vh - 24px))`,
+            }
+          : undefined
+      }
+      className={`card relative flex flex-col overflow-hidden ${
+        expanded
+          ? "shadow-2xl"
+          : inActiveThread
+            ? "h-[calc(100vh-16rem)] min-h-[360px] max-h-[540px]"
+            : "h-[calc(100vh-11rem)] min-h-[480px] max-h-[680px]"
+      }`}
+    >
       {expanded && (
-        <div
-          onClick={() => setExpanded(false)}
-          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-xs"
+        <ResizeHandles
+          size={modalSize}
+          onResize={setModalSize}
+          minW={360}
+          minH={380}
+          mode="centered"
         />
       )}
-      <section
-        className={`card flex flex-col overflow-hidden ${
-          expanded
-            ? "fixed inset-4 z-50 m-auto max-w-4xl h-[calc(100vh-2rem)] shadow-2xl"
-            : inActiveThread
-              ? "h-[calc(100vh-16rem)] min-h-[360px] max-h-[540px]"
-              : "h-[calc(100vh-11rem)] min-h-[480px] max-h-[680px]"
-        }`}
-      >
       {/* Header */}
       {inActiveThread ? (
         <div className="flex items-center justify-between gap-2.5 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-3.5 py-3 text-white">
@@ -1043,7 +1056,28 @@ export function MessagesPanel({
         onCancel={() => setGroupCropFile(null)}
         onConfirm={confirmGroupAvatarCrop}
       />
-      </section>
-    </>
+    </section>
   );
+
+  if (expanded && typeof document !== "undefined") {
+    return (
+      <>
+        <div className="card flex h-[calc(100vh-16rem)] min-h-[360px] max-h-[540px] items-center justify-center text-[12.5px] text-muted">
+          Chat expanded in floating window
+        </div>
+        {createPortal(
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3">
+            <div
+              onClick={() => setExpanded(false)}
+              className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+            />
+            <div className="relative z-10">{panelNode}</div>
+          </div>,
+          document.body,
+        )}
+      </>
+    );
+  }
+
+  return panelNode;
 }
