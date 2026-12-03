@@ -305,6 +305,7 @@ export interface DirectMessage {
   duration_sec?: number | null;
   reply_to_id?: string | null;
   is_read: boolean;
+  edited_at?: string | null;
   created_at: string;
 }
 
@@ -351,6 +352,23 @@ export interface MediaPresignResponse {
   media_url: string;
   key: string;
   message_type: "image" | "video";
+}
+
+export interface CommunityGroup {
+  conversation_id: string;
+  name: string;
+  member_count: number;
+}
+
+export interface CommunityItem {
+  community_id: string;
+  name: string;
+  description: string | null;
+  member_count: number;
+  is_member: boolean;
+  is_admin: boolean;
+  groups: CommunityGroup[];
+  created_at: string;
 }
 
 export interface PostComment {

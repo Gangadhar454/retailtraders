@@ -387,6 +387,12 @@ class Conversation(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
+    community_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("communities.community_id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     user1_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=True
     )
@@ -472,6 +478,7 @@ class DirectMessage(Base):
     duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
     reply_to_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )
@@ -479,6 +486,58 @@ class DirectMessage(Base):
     conversation: Mapped[Conversation] = relationship("Conversation", back_populates="messages")
     sender: Mapped[User] = relationship("User", foreign_keys=[sender_id])
     recipient: Mapped[User | None] = relationship("User", foreign_keys=[recipient_id])
+
+
+class Community(Base):
+    """WhatsApp-style Community hub grouping multiple topic chats & announcements."""
+
+    __tablename__ = "communities"
+
+    community_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(80), index=True)
+    description: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    members: Mapped[list[CommunityMember]] = relationship(
+        "CommunityMember", back_populates="community", cascade="all, delete-orphan"
+    )
+    groups: Mapped[list[Conversation]] = relationship("Conversation")
+
+
+class CommunityMember(Base):
+    """Membership in a WhatsApp-style Community."""
+
+    __tablename__ = "community_members"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    community_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("communities.community_id", ondelete="CASCADE"),
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), default="member")  # admin | member
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+    community: Mapped[Community] = relationship("Community", back_populates="members")
+    user: Mapped[User] = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("community_id", "user_id", name="uq_community_member"),
+    )
 
 
 class PostComment(Base):

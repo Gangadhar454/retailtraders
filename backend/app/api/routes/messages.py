@@ -11,13 +11,14 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import CurrentUser, DbSession, user_by_username
 from app.core.database import AsyncSessionLocal
 from app.core.security import decode_token
-from app.models import Conversation, ConversationMember, DirectMessage, Notification, User
+from app.models import Conversation, ConversationMember, DirectMessage, User
 from app.schemas import (
     ConversationListResponse,
     ConversationPreviewOut,
     ConversationThreadResponse,
     DirectMessageCreate,
     DirectMessageOut,
+    DirectMessageUpdate,
     GroupAddMemberRequest,
     GroupCreateRequest,
     GroupMemberOut,
@@ -62,6 +63,7 @@ def _msg_out(m: DirectMessage, sender: User | None = None) -> DirectMessageOut:
         duration_sec=m.duration_sec,
         reply_to_id=m.reply_to_id,
         is_read=m.is_read,
+        edited_at=m.edited_at,
         created_at=m.created_at,
     )
 
@@ -347,7 +349,7 @@ async def get_conversation_thread(
             .values(last_read_at=now)
         )
     else:
-        await db.execute(
+        res_upd = await db.execute(
             update(DirectMessage)
             .where(
                 DirectMessage.conversation_id == conv.conversation_id,
@@ -356,6 +358,17 @@ async def get_conversation_thread(
             )
             .values(is_read=True)
         )
+        if res_upd.rowcount:
+            peer_id = conv.user2_id if conv.user1_id == current_user.user_id else conv.user1_id
+            if peer_id:
+                await publish_chat_event(
+                    [peer_id],
+                    {
+                        "type": "messages_read",
+                        "conversation_id": str(conv.conversation_id),
+                        "reader_id": str(current_user.user_id),
+                    },
+                )
     await db.commit()
 
     msgs = (
@@ -454,17 +467,6 @@ async def send_message_to_conversation(
     )
     db.add(msg)
 
-    if recipient_id is not None:
-        db.add(
-            Notification(
-                user_id=recipient_id,
-                type="message",
-                title=f"New message from {current_user.display_name}",
-                body=_preview_text(msg)[:140] or "Sent an attachment",
-                href=f"/community?chat={current_user.username}",
-            )
-        )
-
     await db.commit()
     await db.refresh(msg)
 
@@ -531,7 +533,7 @@ async def get_thread_with_user(
         db.add(conv)
         await db.flush()
 
-    await db.execute(
+    res_upd = await db.execute(
         update(DirectMessage)
         .where(
             DirectMessage.conversation_id == conv.conversation_id,
@@ -541,6 +543,15 @@ async def get_thread_with_user(
         .values(is_read=True)
     )
     await db.commit()
+    if res_upd.rowcount:
+        await publish_chat_event(
+            [peer.user_id],
+            {
+                "type": "messages_read",
+                "conversation_id": str(conv.conversation_id),
+                "reader_id": str(current_user.user_id),
+            },
+        )
 
     msgs = (
         await db.scalars(
@@ -613,16 +624,6 @@ async def send_message_to_user(
         created_at=now,
     )
     db.add(msg)
-
-    db.add(
-        Notification(
-            user_id=peer.user_id,
-            type="message",
-            title=f"New message from {current_user.display_name}",
-            body=_preview_text(msg)[:140] or "Sent an attachment",
-            href=f"/community?chat={current_user.username}",
-        )
-    )
     await db.commit()
     await db.refresh(msg)
 
@@ -630,6 +631,56 @@ async def send_message_to_user(
     await publish_chat_event(
         [current_user.user_id, peer.user_id],
         {"type": "new_message", "conversation_id": str(conv.conversation_id), "message": out.model_dump(mode="json")},
+    )
+    return out
+
+
+@router.patch("/messages/{message_id}", response_model=DirectMessageOut)
+async def edit_message(
+    message_id: uuid.UUID,
+    payload: DirectMessageUpdate,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> DirectMessageOut:
+    """Edit the text/caption of a message sent by the current user."""
+    msg = await db.get(DirectMessage, message_id)
+    if msg is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if msg.sender_id != current_user.user_id:
+        raise HTTPException(status_code=403, detail="You can only edit your own messages")
+
+    new_body = payload.body.strip()
+    if not new_body:
+        raise HTTPException(status_code=400, detail="Message body cannot be empty")
+
+    msg.body = new_body
+    msg.edited_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(msg)
+
+    conv = await db.get(Conversation, msg.conversation_id)
+    recipient_ids: list[uuid.UUID] = [current_user.user_id]
+    if conv is not None:
+        if conv.type == "group":
+            member_rows = (
+                await db.scalars(
+                    select(ConversationMember.user_id).where(
+                        ConversationMember.conversation_id == conv.conversation_id
+                    )
+                )
+            ).all()
+            recipient_ids = list(member_rows) or recipient_ids
+        else:
+            recipient_ids = [uid for uid in (conv.user1_id, conv.user2_id) if uid is not None]
+
+    out = _msg_out(msg, current_user)
+    await publish_chat_event(
+        recipient_ids,
+        {
+            "type": "message_edited",
+            "conversation_id": str(msg.conversation_id),
+            "message": out.model_dump(mode="json"),
+        },
     )
     return out
 

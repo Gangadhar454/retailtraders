@@ -4,25 +4,41 @@ import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
+import { useAuth } from "@/components/AuthProvider";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { publicApi, socialApi } from "@/lib/api";
+import { communitiesApi, publicApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, formatINR, initials, pnlTone } from "@/lib/format";
-import type { LeaderboardEntry, PublicUser } from "@/lib/types";
+import type { CommunityItem, LeaderboardEntry, PublicUser } from "@/lib/types";
 
 function CommunityContent() {
+  const { isAuthenticated } = useAuth();
   const searchParams = useSearchParams();
   const initialChat = searchParams.get("chat");
 
   const [selectedChat, setSelectedChat] = useState<string | null | undefined>(
     undefined,
   );
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const activeChat = selectedChat !== undefined ? selectedChat : initialChat;
+  const [leftTab, setLeftTab] = useState<"communities" | "traders">(
+    initialChat ? "traders" : "communities",
+  );
   const [query, setQuery] = useState("");
   const [searchTraders, setSearchTraders] = useState<PublicUser[]>([]);
   const [searching, setSearching] = useState(false);
   const [topTraders, setTopTraders] = useState<LeaderboardEntry[]>([]);
   const [loadingTop, setLoadingTop] = useState(true);
+
+  const [communities, setCommunities] = useState<CommunityItem[]>([]);
+  const [loadingCommunities, setLoadingCommunities] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [creatingCommunity, setCreatingCommunity] = useState(false);
+  const [addingGroupFor, setAddingGroupFor] = useState<string | null>(null);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [communityError, setCommunityError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,6 +60,87 @@ function CommunityContent() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await communitiesApi.list();
+        if (!cancelled) setCommunities(list);
+      } catch {
+        // Ignore
+      } finally {
+        if (!cancelled) setLoadingCommunities(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  async function handleCreateCommunity(e: React.FormEvent) {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name || creatingCommunity) return;
+    setCreatingCommunity(true);
+    setCommunityError(null);
+    try {
+      const created = await communitiesApi.create(name, newDesc.trim() || undefined);
+      setCommunities((prev) => [created, ...prev]);
+      setNewName("");
+      setNewDesc("");
+      setCreateOpen(false);
+      if (created.groups[0]) {
+        setSelectedChat(null);
+        setSelectedConvId(created.groups[0].conversation_id);
+      }
+    } catch (err) {
+      setCommunityError(
+        err instanceof Error ? err.message : "Could not create community.",
+      );
+    } finally {
+      setCreatingCommunity(false);
+    }
+  }
+
+  async function handleJoinCommunity(communityId: string) {
+    setCommunityError(null);
+    try {
+      const updated = await communitiesApi.join(communityId);
+      setCommunities((prev) =>
+        prev.map((c) => (c.community_id === communityId ? updated : c)),
+      );
+    } catch (err) {
+      setCommunityError(
+        err instanceof Error ? err.message : "Please sign in to join communities.",
+      );
+    }
+  }
+
+  async function handleAddGroup(e: React.FormEvent, communityId: string) {
+    e.preventDefault();
+    const name = newGroupName.trim();
+    if (!name) return;
+    setCommunityError(null);
+    try {
+      const grp = await communitiesApi.createGroup(communityId, name);
+      setCommunities((prev) =>
+        prev.map((c) =>
+          c.community_id === communityId
+            ? { ...c, groups: [...c.groups, grp] }
+            : c,
+        ),
+      );
+      setNewGroupName("");
+      setAddingGroupFor(null);
+      setSelectedChat(null);
+      setSelectedConvId(grp.conversation_id);
+    } catch (err) {
+      setCommunityError(
+        err instanceof Error ? err.message : "Could not add group.",
+      );
+    }
+  }
 
   useEffect(() => {
     const q = query.trim();
@@ -99,11 +196,186 @@ function CommunityContent() {
         </div>
       </section>
 
-      {/* Main Split: Trader Directory + Full Messages Panel */}
+      {/* Main Split: Communities & Trader Directory + Full Messages Panel */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Trader Discovery */}
+        {/* Left: Communities & Trader Discovery */}
         <div className="space-y-4 lg:col-span-7">
-          <div className="card overflow-hidden">
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-line bg-surface p-1">
+              <button
+                type="button"
+                onClick={() => setLeftTab("communities")}
+                className={`rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                  leftTab === "communities" && query.trim().length < 2
+                    ? "bg-brand text-white"
+                    : "text-ink-soft hover:text-foreground"
+                }`}
+              >
+                Communities
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftTab("traders")}
+                className={`rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                  leftTab === "traders" || query.trim().length >= 2
+                    ? "bg-brand text-white"
+                    : "text-ink-soft hover:text-foreground"
+                }`}
+              >
+                Traders Directory
+              </button>
+            </div>
+
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="rounded-xl bg-brand px-3.5 py-2 text-[12.5px] font-semibold text-white shadow-2xs hover:bg-brand-dark cursor-pointer"
+              >
+                + New Community
+              </button>
+            )}
+          </div>
+
+          {communityError && (
+            <p className="rounded-xl border border-loss/30 bg-loss-soft px-3.5 py-2 text-[12px] font-medium text-loss">
+              {communityError}
+            </p>
+          )}
+
+          {leftTab === "communities" && query.trim().length < 2 ? (
+            <div className="space-y-3">
+              {loadingCommunities ? (
+                <div className="card p-6 text-center text-[12.5px] text-muted">
+                  Loading communities...
+                </div>
+              ) : communities.length === 0 ? (
+                <div className="card p-8 text-center">
+                  <p className="text-[14px] font-bold text-foreground">
+                    No communities yet
+                  </p>
+                  <p className="mt-1 text-[12.5px] text-muted">
+                    Create a WhatsApp-style trading community with an Announcements channel and topic groups.
+                  </p>
+                  {isAuthenticated && (
+                    <button
+                      type="button"
+                      onClick={() => setCreateOpen(true)}
+                      className="mt-4 rounded-xl bg-brand px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-brand-dark cursor-pointer"
+                    >
+                      + Create First Community
+                    </button>
+                  )}
+                </div>
+              ) : (
+                communities.map((c) => (
+                  <div key={c.community_id} className="card overflow-hidden">
+                    <div className="flex items-start justify-between gap-3 border-b border-line bg-surface-alt/40 px-4 py-3.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-[14px] font-bold text-brand">
+                          {initials(c.name)}
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="truncate text-[14px] font-bold text-foreground">
+                            {c.name}
+                          </h3>
+                          <p className="truncate text-[12px] text-muted">
+                            {c.member_count} {c.member_count === 1 ? "member" : "members"}
+                            {c.description ? ` · ${c.description}` : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {c.is_member ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingGroupFor(
+                                addingGroupFor === c.community_id
+                                  ? null
+                                  : c.community_id,
+                              );
+                              setNewGroupName("");
+                            }}
+                            className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] font-semibold text-ink-soft hover:border-brand/40 hover:text-brand cursor-pointer"
+                          >
+                            + Group
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleJoinCommunity(c.community_id)}
+                            className="rounded-lg bg-brand px-3 py-1 text-[12px] font-semibold text-white hover:bg-brand-dark cursor-pointer"
+                          >
+                            Join
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {addingGroupFor === c.community_id && (
+                      <form
+                        onSubmit={(e) => void handleAddGroup(e, c.community_id)}
+                        className="flex items-center gap-2 border-b border-line bg-surface-alt/60 px-4 py-2.5"
+                      >
+                        <input
+                          type="text"
+                          value={newGroupName}
+                          onChange={(e) => setNewGroupName(e.target.value)}
+                          placeholder="New group name (e.g. Nifty Scalping)..."
+                          maxLength={80}
+                          autoFocus
+                          className="flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] text-foreground focus:border-brand focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newGroupName.trim()}
+                          className="rounded-lg bg-brand px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-brand-dark disabled:opacity-45 cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      </form>
+                    )}
+
+                    <div className="divide-y divide-line">
+                      {c.groups.map((g, idx) => (
+                        <button
+                          key={g.conversation_id}
+                          type="button"
+                          onClick={async () => {
+                            if (!c.is_member) {
+                              await handleJoinCommunity(c.community_id);
+                            }
+                            setSelectedChat(null);
+                            setSelectedConvId(g.conversation_id);
+                          }}
+                          className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-alt cursor-pointer ${
+                            selectedConvId === g.conversation_id
+                              ? "bg-brand-soft/40"
+                              : ""
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface-sunken text-[12px]">
+                              {idx === 0 && g.name === "Announcements" ? "📢" : "💬"}
+                            </span>
+                            <span className="truncate text-[13px] font-semibold text-foreground">
+                              {g.name}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-medium text-brand">
+                            Open &rarr;
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="card overflow-hidden">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <h2 className="text-[14px] font-bold text-foreground">
                 {query.trim().length >= 2
@@ -164,7 +436,10 @@ function CommunityContent() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setSelectedChat(t.username)}
+                        onClick={() => {
+                          setSelectedConvId(null);
+                          setSelectedChat(t.username);
+                        }}
                         className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-brand-dark cursor-pointer"
                       >
                         Message
@@ -234,7 +509,10 @@ function CommunityContent() {
                         </Link>
                         <button
                           type="button"
-                          onClick={() => setSelectedChat(entry.user.username)}
+                          onClick={() => {
+                            setSelectedConvId(null);
+                            setSelectedChat(entry.user.username);
+                          }}
                           className="rounded-lg bg-brand px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-brand-dark cursor-pointer"
                         >
                           Message
@@ -246,16 +524,88 @@ function CommunityContent() {
               )}
             </div>
           </div>
+          )}
         </div>
 
         {/* Right: Dedicated Messages Panel */}
-        <div className="lg:col-span-5">
+        <div className="lg:col-span-5 lg:sticky lg:top-20 lg:self-start">
           <MessagesPanel
             activeChatUsername={activeChat}
+            activeConversationId={selectedConvId}
             onSelectChat={(u) => setSelectedChat(u)}
+            onSelectConversation={(id) => setSelectedConvId(id)}
           />
         </div>
       </div>
+
+      {createOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleCreateCommunity}
+            className="w-full max-w-md rounded-2xl border border-line bg-surface p-5 shadow-2xl space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-[16px] font-bold text-foreground">
+                Create Trading Community
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="text-muted hover:text-foreground cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-[12px] text-muted">
+              A community groups related chat rooms together and starts with an Announcements group.
+            </p>
+            <div>
+              <label className="block text-[12px] font-semibold text-foreground mb-1">
+                Community Name
+              </label>
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. BankNifty Options Desk"
+                maxLength={80}
+                required
+                autoFocus
+                className="w-full rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] text-foreground focus:border-brand focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] font-semibold text-foreground mb-1">
+                Description (optional)
+              </label>
+              <textarea
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                placeholder="What is this community about?"
+                maxLength={300}
+                rows={2}
+                className="w-full rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] text-foreground focus:border-brand focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="rounded-xl border border-line px-4 py-2 text-[12.5px] font-semibold text-ink-soft hover:bg-surface-alt cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingCommunity || !newName.trim()}
+                className="rounded-xl bg-brand px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-brand-dark disabled:opacity-45 cursor-pointer"
+              >
+                {creatingCommunity ? "Creating..." : "Create Community"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

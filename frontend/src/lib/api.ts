@@ -1,5 +1,7 @@
 import type {
   BrokerOption,
+  CommunityGroup,
+  CommunityItem,
   ConversationListResponse,
   ConversationThreadResponse,
   CurrentUser,
@@ -818,12 +820,20 @@ export const messagesApi = {
       message_type?: "text" | "image" | "video";
       media_url?: string;
       duration_sec?: number;
+      reply_to_id?: string;
     },
   ): Promise<DirectMessage> =>
     apiFetch<DirectMessage>(
       `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}`,
       { method: "POST", body: input, auth: true },
     ),
+
+  editMessage: (messageId: string, body: string): Promise<DirectMessage> =>
+    apiFetch<DirectMessage>(`/api/v1/messages/${encodeURIComponent(messageId)}`, {
+      method: "PATCH",
+      body: { body },
+      auth: true,
+    }),
 
   addGroupMember: (
     conversationId: string,
@@ -850,6 +860,7 @@ export const messagesApi = {
           message_type?: "text" | "image" | "video";
           media_url?: string;
           duration_sec?: number;
+          reply_to_id?: string;
         },
   ): Promise<DirectMessage> => {
     const payload =
@@ -895,6 +906,32 @@ export function getChatWebSocketUrl(): string | null {
   const wsBase = API_BASE.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
   return `${wsBase}/api/v1/ws/chat?token=${encodeURIComponent(token)}`;
 }
+
+export const communitiesApi = {
+  list: (): Promise<CommunityItem[]> =>
+    apiFetch<CommunityItem[]>("/api/v1/communities", {
+      auth: Boolean(getAccessToken()),
+    }),
+
+  create: (name: string, description?: string): Promise<CommunityItem> =>
+    apiFetch<CommunityItem>("/api/v1/communities", {
+      method: "POST",
+      body: { name, description: description || null },
+      auth: true,
+    }),
+
+  join: (communityId: string): Promise<CommunityItem> =>
+    apiFetch<CommunityItem>(
+      `/api/v1/communities/${encodeURIComponent(communityId)}/join`,
+      { method: "POST", auth: true },
+    ),
+
+  createGroup: (communityId: string, name: string): Promise<CommunityGroup> =>
+    apiFetch<CommunityGroup>(
+      `/api/v1/communities/${encodeURIComponent(communityId)}/groups`,
+      { method: "POST", body: { name }, auth: true },
+    ),
+};
 
 export const socialApi = {
   search: (q: string, limit = 5): Promise<GlobalSearchResponse> =>

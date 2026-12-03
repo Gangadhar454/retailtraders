@@ -5,12 +5,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
 import {
+  EditBanner,
+  EmojiPickerPopover,
+  MediaPreviewScreen,
+  ReplyBanner,
+  stageChatMedia,
+  type StagedMedia,
+} from "@/components/ChatComposerExtras";
+import {
   ChatMessageBubble,
-  validateAndUploadChatMedia,
+  DateSeparatorPill,
+  isSameDay,
 } from "@/components/ChatMessageBubble";
 import { GroupCreateModal } from "@/components/GroupCreateModal";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { getChatWebSocketUrl, messagesApi } from "@/lib/api";
+import { getChatWebSocketUrl, mediaApi, messagesApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type {
   ConversationPreview,
@@ -21,7 +30,9 @@ import type {
 
 interface MessagesPanelProps {
   activeChatUsername?: string | null;
+  activeConversationId?: string | null;
   onSelectChat?: (username: string | null) => void;
+  onSelectConversation?: (conversationId: string | null) => void;
   onOpenFullChat?: () => void;
   singleUserMode?: boolean;
 }
@@ -51,7 +62,9 @@ function formatLastSeen(
 
 export function MessagesPanel({
   activeChatUsername,
+  activeConversationId,
   onSelectChat,
+  onSelectConversation,
   onOpenFullChat,
   singleUserMode = false,
 }: MessagesPanelProps) {
@@ -67,6 +80,8 @@ export function MessagesPanel({
     activeChatUsername ?? null,
   );
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const effectiveConvId =
+    activeConversationId !== undefined ? activeConversationId : selectedConvId;
   const selectedUsername =
     activeChatUsername !== undefined ? activeChatUsername : internalUsername;
 
@@ -82,6 +97,9 @@ export function MessagesPanel({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
+  const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
+  const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -115,13 +133,13 @@ export function MessagesPanel({
 
   // Load selected thread (by conversationId OR username)
   useEffect(() => {
-    if (!isAuthenticated || (!selectedConvId && !selectedUsername)) return;
+    if (!isAuthenticated || (!effectiveConvId && !selectedUsername)) return;
     let cancelled = false;
 
     async function loadThread() {
       try {
-        const res = selectedConvId
-          ? await messagesApi.conversationThread(selectedConvId)
+        const res = effectiveConvId
+          ? await messagesApi.conversationThread(effectiveConvId)
           : await messagesApi.threadWith(selectedUsername!);
         if (!cancelled) {
           setActiveConvId(res.conversation_id);
@@ -147,7 +165,7 @@ export function MessagesPanel({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [isAuthenticated, selectedConvId, selectedUsername, loadConversations]);
+  }, [isAuthenticated, effectiveConvId, selectedUsername, loadConversations]);
 
   // Real-time WebSocket updates for active thread & conversation list
   useEffect(() => {
@@ -167,6 +185,29 @@ export function MessagesPanel({
             );
           }
           void loadConversations();
+        } else if (
+          data.type === "message_edited" &&
+          activeConvId &&
+          data.conversation_id === activeConvId &&
+          data.message
+        ) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.message_id === data.message.message_id ? data.message : m,
+            ),
+          );
+          void loadConversations();
+        } else if (
+          data.type === "messages_read" &&
+          activeConvId &&
+          data.conversation_id === activeConvId &&
+          data.reader_id !== user?.user_id
+        ) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.sender_id === user?.user_id ? { ...m, is_read: true } : m,
+            ),
+          );
         }
       } catch {
         // Ignore
@@ -175,86 +216,122 @@ export function MessagesPanel({
     return () => {
       ws.close();
     };
-  }, [isAuthenticated, activeConvId, loadConversations]);
+  }, [isAuthenticated, activeConvId, user?.user_id, loadConversations]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  async function handleSend(e: React.FormEvent) {
-    e.preventDefault();
-    if (!draft.trim() || sending) return;
+  function clearStagedMedia() {
+    if (stagedMedia) {
+      URL.revokeObjectURL(stagedMedia.previewUrl);
+      setStagedMedia(null);
+    }
+  }
+
+  async function submitMessage() {
+    const trimmed = draft.trim();
+    if ((!trimmed && !stagedMedia) || sending || uploading) return;
     setSending(true);
     setMediaError(null);
     try {
+      if (editingMessage) {
+        const updated = await messagesApi.editMessage(
+          editingMessage.message_id,
+          trimmed,
+        );
+        setMessages((prev) =>
+          prev.map((m) => (m.message_id === updated.message_id ? updated : m)),
+        );
+        setDraft("");
+        setEditingMessage(null);
+        void loadConversations();
+        return;
+      }
+      let mediaPayload:
+        | {
+            message_type: "image" | "video";
+            media_url: string;
+            duration_sec?: number;
+          }
+        | undefined;
+      if (stagedMedia) {
+        setUploading(true);
+        const uploaded = await mediaApi.presignAndUpload(
+          stagedMedia.file,
+          stagedMedia.durationSec,
+        );
+        mediaPayload = {
+          message_type: uploaded.message_type,
+          media_url: uploaded.media_url,
+          duration_sec: stagedMedia.durationSec,
+        };
+      }
+      const payload = {
+        body: trimmed,
+        ...(mediaPayload ?? {}),
+        reply_to_id: replyTo?.message_id,
+      };
       const sent = activeConvId
-        ? await messagesApi.sendToConversation(activeConvId, {
-            body: draft.trim(),
-          })
-        : await messagesApi.sendTo(selectedUsername!, { body: draft.trim() });
+        ? await messagesApi.sendToConversation(activeConvId, payload)
+        : await messagesApi.sendTo(selectedUsername!, payload);
       setMessages((prev) =>
         prev.some((m) => m.message_id === sent.message_id)
           ? prev
           : [...prev, sent],
       );
       setDraft("");
+      clearStagedMedia();
+      setReplyTo(null);
       void loadConversations();
-    } catch {
-      setMediaError("Failed to send message.");
+    } catch (err) {
+      setMediaError(
+        err instanceof Error ? err.message : "Failed to send message.",
+      );
     } finally {
+      setUploading(false);
       setSending(false);
     }
+  }
+
+  function handleSend(e: React.FormEvent) {
+    e.preventDefault();
+    void submitMessage();
   }
 
   async function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setUploading(true);
     setMediaError(null);
     try {
-      const uploaded = await validateAndUploadChatMedia(file);
-      const sent = activeConvId
-        ? await messagesApi.sendToConversation(activeConvId, {
-            body: draft.trim(),
-            message_type: uploaded.message_type,
-            media_url: uploaded.media_url,
-            duration_sec: uploaded.duration_sec,
-          })
-        : await messagesApi.sendTo(selectedUsername!, {
-            body: draft.trim(),
-            message_type: uploaded.message_type,
-            media_url: uploaded.media_url,
-            duration_sec: uploaded.duration_sec,
-          });
-      setMessages((prev) =>
-        prev.some((m) => m.message_id === sent.message_id)
-          ? prev
-          : [...prev, sent],
-      );
-      setDraft("");
-      void loadConversations();
+      const staged = await stageChatMedia(file);
+      clearStagedMedia();
+      setStagedMedia(staged);
     } catch (err) {
-      setMediaError(err instanceof Error ? err.message : "Failed to upload media.");
-    } finally {
-      setUploading(false);
+      setMediaError(err instanceof Error ? err.message : "Could not attach media.");
     }
   }
 
   function openConversation(c: ConversationPreview) {
     setMediaError(null);
+    setReplyTo(null);
     setThreadLoading(true);
     setSelectedConvId(c.conversation_id);
     setInternalUsername(c.peer?.username ?? null);
     onSelectChat?.(c.peer?.username ?? null);
+    onSelectConversation?.(c.conversation_id);
   }
 
   function backToList() {
     setMediaError(null);
+    setReplyTo(null);
+    clearStagedMedia();
     setSelectedConvId(null);
     setInternalUsername(null);
     setActiveConvId(null);
     onSelectChat?.(null);
+    onSelectConversation?.(null);
   }
 
   const filteredConversations = conversations.filter((c) => {
@@ -266,14 +343,20 @@ export function MessagesPanel({
   });
 
   const inActiveThread =
-    isAuthenticated && Boolean(selectedConvId || selectedUsername);
+    isAuthenticated && Boolean(effectiveConvId || selectedUsername);
 
   const onlineMembersCount = threadMembers.filter(
     (m) => m.is_online && m.user.user_id !== user?.user_id,
   ).length;
 
   return (
-    <section className="card flex h-full min-h-[540px] flex-col overflow-hidden">
+    <section
+      className={`card flex flex-col overflow-hidden ${
+        inActiveThread
+          ? "h-[calc(100vh-16rem)] min-h-[360px] max-h-[540px]"
+          : "h-[calc(100vh-11rem)] min-h-[480px] max-h-[680px]"
+      }`}
+    >
       {/* Header */}
       {inActiveThread ? (
         <div className="flex items-center justify-between gap-2.5 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-3.5 py-3 text-white">
@@ -439,7 +522,17 @@ export function MessagesPanel({
         </div>
       ) : inActiveThread ? (
         /* Active Conversation Thread */
-        <div className="flex flex-1 flex-col overflow-hidden">
+        <div className="relative flex flex-1 flex-col overflow-hidden">
+          {stagedMedia && (
+            <MediaPreviewScreen
+              staged={stagedMedia}
+              caption={draft}
+              onCaptionChange={setDraft}
+              onSend={() => void submitMessage()}
+              onClear={clearStagedMedia}
+              sending={sending || uploading}
+            />
+          )}
           <div className="flex-1 overflow-y-auto bg-surface-alt/50 p-3.5 space-y-2.5">
             {threadLoading && messages.length === 0 ? (
               <p className="py-8 text-center text-[12px] text-muted">
@@ -455,14 +548,40 @@ export function MessagesPanel({
                 </p>
               </div>
             ) : (
-              messages.map((m) => (
-                <ChatMessageBubble
-                  key={m.message_id}
-                  message={m}
-                  mine={m.sender_id === user?.user_id}
-                  showSender={threadType === "group"}
-                />
-              ))
+              messages.map((m, idx) => {
+                const showDate =
+                  idx === 0 || !isSameDay(messages[idx - 1].created_at, m.created_at);
+                const sameSenderAsPrev =
+                  !showDate && messages[idx - 1].sender_id === m.sender_id;
+                return (
+                  <div key={m.message_id} className="flex flex-col">
+                    {showDate && <DateSeparatorPill iso={m.created_at} />}
+                    <ChatMessageBubble
+                      message={m}
+                      mine={m.sender_id === user?.user_id}
+                      showSender={threadType === "group" && !sameSenderAsPrev}
+                      compactTop={sameSenderAsPrev}
+                      replyToMessage={
+                        m.reply_to_id
+                          ? messages.find((r) => r.message_id === m.reply_to_id) ??
+                            null
+                          : null
+                      }
+                      onReply={(msg) => {
+                        setEditingMessage(null);
+                        setReplyTo(msg);
+                      }}
+                      onEdit={(msg) => {
+                        setReplyTo(null);
+                        clearStagedMedia();
+                        setEditingMessage(msg);
+                        setDraft(msg.body || "");
+                      }}
+                      showReadReceipt={threadType === "dm"}
+                    />
+                  </div>
+                );
+              })
             )}
             <div ref={bottomRef} />
           </div>
@@ -471,6 +590,19 @@ export function MessagesPanel({
             <p className="border-t border-line bg-loss-soft px-3 py-1.5 text-[11.5px] font-medium text-loss">
               {mediaError}
             </p>
+          )}
+
+          {editingMessage && (
+            <EditBanner
+              editingMessage={editingMessage}
+              onCancel={() => {
+                setEditingMessage(null);
+                setDraft("");
+              }}
+            />
+          )}
+          {replyTo && (
+            <ReplyBanner replyTo={replyTo} onCancel={() => setReplyTo(null)} />
           )}
 
           <form
@@ -507,17 +639,25 @@ export function MessagesPanel({
               )}
             </button>
 
+            <EmojiPickerPopover
+              onSelect={(emoji) => setDraft((prev) => prev + emoji)}
+            />
+
             <input
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Message ${threadTitle || selectedUsername}...`}
+              placeholder={
+                stagedMedia
+                  ? "Add a caption..."
+                  : `Message ${threadTitle || selectedUsername}...`
+              }
               maxLength={1000}
               className="flex-1 min-w-0 rounded-xl border border-line bg-surface-alt px-3 py-2 text-[12.5px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
             />
             <button
               type="submit"
-              disabled={sending || uploading || !draft.trim()}
+              disabled={sending || uploading || (!draft.trim() && !stagedMedia)}
               aria-label="Send message"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white hover:bg-brand-dark disabled:opacity-45 cursor-pointer"
             >
@@ -571,7 +711,7 @@ export function MessagesPanel({
                     key={c.conversation_id}
                     type="button"
                     onClick={() => openConversation(c)}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-alt cursor-pointer"
+                    className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-alt cursor-pointer"
                   >
                     <div className="relative shrink-0">
                       {isGroup ? (

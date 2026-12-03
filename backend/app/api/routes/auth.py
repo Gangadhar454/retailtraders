@@ -150,6 +150,12 @@ async def login(payload: UserLoginRequest, db: DbSession) -> TokenPair:
     email = payload.email.lower().strip()
     user = await db.scalar(select(User).where(User.email == email))
 
+    if user is not None and user.password_hash is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This account uses Google Sign-In. Please click 'Continue with Google' or use Forgot Password to set a password.",
+        )
+
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

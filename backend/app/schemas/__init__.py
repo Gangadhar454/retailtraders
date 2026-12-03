@@ -562,7 +562,12 @@ class DirectMessageOut(BaseModel):
     duration_sec: int | None = None
     reply_to_id: uuid.UUID | None = None
     is_read: bool
+    edited_at: UtcDateTime | None = None
     created_at: UtcDateTime
+
+
+class DirectMessageUpdate(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
 
 
 class DirectMessageCreate(BaseModel):
@@ -660,4 +665,30 @@ class SearchPostResult(BaseModel):
 class GlobalSearchResponse(BaseModel):
     traders: list[PublicUser]
     posts: list[SearchPostResult]
+
+
+class CommunityGroupOut(BaseModel):
+    conversation_id: uuid.UUID
+    name: str
+    member_count: int = 1
+
+
+class CommunityOut(BaseModel):
+    community_id: uuid.UUID
+    name: str
+    description: str | None = None
+    member_count: int = 1
+    is_member: bool = False
+    is_admin: bool = False
+    groups: list[CommunityGroupOut] = Field(default_factory=list)
+    created_at: UtcDateTime
+
+
+class CommunityCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    description: str | None = Field(default=None, max_length=280)
+
+
+class CommunityGroupCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
 

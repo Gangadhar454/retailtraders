@@ -5,11 +5,20 @@ import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
 import {
+  EditBanner,
+  EmojiPickerPopover,
+  MediaPreviewScreen,
+  ReplyBanner,
+  stageChatMedia,
+  type StagedMedia,
+} from "@/components/ChatComposerExtras";
+import {
   ChatMessageBubble,
-  validateAndUploadChatMedia,
+  DateSeparatorPill,
+  isSameDay,
 } from "@/components/ChatMessageBubble";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { getChatWebSocketUrl, messagesApi, socialApi } from "@/lib/api";
+import { getChatWebSocketUrl, mediaApi, messagesApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type { DirectMessage, PublicUser } from "@/lib/types";
 
@@ -45,6 +54,9 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
+  const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
+  const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -106,6 +118,26 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               ? prev
               : [...prev, data.message],
           );
+        } else if (
+          data.type === "message_edited" &&
+          data.conversation_id === conversationId &&
+          data.message
+        ) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.message_id === data.message.message_id ? data.message : m,
+            ),
+          );
+        } else if (
+          data.type === "messages_read" &&
+          data.conversation_id === conversationId &&
+          data.reader_id !== user?.user_id
+        ) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.sender_id === user?.user_id ? { ...m, is_read: true } : m,
+            ),
+          );
         }
       } catch {
         // Ignore
@@ -114,28 +146,77 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
     return () => {
       ws.close();
     };
-  }, [isAuthenticated, conversationId]);
+  }, [isAuthenticated, conversationId, user?.user_id]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
+  function clearStagedMedia() {
+    if (stagedMedia) {
+      URL.revokeObjectURL(stagedMedia.previewUrl);
+      setStagedMedia(null);
+    }
+  }
+
   async function sendText(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    if ((!trimmed && !stagedMedia) || sending || uploading) return;
     setSending(true);
     setError(null);
     try {
-      const sent = await messagesApi.sendTo(peer.username, { body: trimmed });
+      if (editingMessage) {
+        const updated = await messagesApi.editMessage(
+          editingMessage.message_id,
+          trimmed,
+        );
+        setMessages((prev) =>
+          prev.map((m) => (m.message_id === updated.message_id ? updated : m)),
+        );
+        setDraft("");
+        setEditingMessage(null);
+        return;
+      }
+      let mediaPayload:
+        | {
+            message_type: "image" | "video";
+            media_url: string;
+            duration_sec?: number;
+          }
+        | undefined;
+      if (stagedMedia) {
+        setUploading(true);
+        const uploaded = await mediaApi.presignAndUpload(
+          stagedMedia.file,
+          stagedMedia.durationSec,
+        );
+        mediaPayload = {
+          message_type: uploaded.message_type,
+          media_url: uploaded.media_url,
+          duration_sec: stagedMedia.durationSec,
+        };
+      }
+      const sent = await messagesApi.sendTo(peer.username, {
+        body: trimmed,
+        ...(mediaPayload ?? {}),
+        reply_to_id: replyTo?.message_id,
+      });
       setMessages((prev) =>
         prev.some((m) => m.message_id === sent.message_id)
           ? prev
           : [...prev, sent],
       );
       setDraft("");
-    } catch {
-      setError("Failed to send message. Please try again.");
+      clearStagedMedia();
+      setReplyTo(null);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to send message. Please try again.",
+      );
     } finally {
+      setUploading(false);
       setSending(false);
     }
   }
@@ -144,26 +225,13 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setUploading(true);
     setError(null);
     try {
-      const uploaded = await validateAndUploadChatMedia(file);
-      const sent = await messagesApi.sendTo(peer.username, {
-        body: draft.trim(),
-        message_type: uploaded.message_type,
-        media_url: uploaded.media_url,
-        duration_sec: uploaded.duration_sec,
-      });
-      setMessages((prev) =>
-        prev.some((m) => m.message_id === sent.message_id)
-          ? prev
-          : [...prev, sent],
-      );
-      setDraft("");
+      const staged = await stageChatMedia(file);
+      clearStagedMedia();
+      setStagedMedia(staged);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload media.");
-    } finally {
-      setUploading(false);
+      setError(err instanceof Error ? err.message : "Could not attach media.");
     }
   }
 
@@ -243,7 +311,17 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           </Link>
         </div>
       ) : (
-        <>
+        <div className="relative flex flex-col">
+          {stagedMedia && (
+            <MediaPreviewScreen
+              staged={stagedMedia}
+              caption={draft}
+              onCaptionChange={setDraft}
+              onSend={() => void sendText(draft)}
+              onClear={clearStagedMedia}
+              sending={sending || uploading}
+            />
+          )}
           <div className="flex h-80 flex-col gap-2.5 overflow-y-auto bg-surface-alt/50 p-3.5">
             {loading ? (
               <div className="flex flex-1 items-center justify-center text-[12.5px] text-muted">
@@ -272,13 +350,39 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
                 </div>
               </div>
             ) : (
-              messages.map((m) => (
-                <ChatMessageBubble
-                  key={m.message_id}
-                  message={m}
-                  mine={m.sender_id === user?.user_id}
-                />
-              ))
+              messages.map((m, idx) => {
+                const showDate =
+                  idx === 0 || !isSameDay(messages[idx - 1].created_at, m.created_at);
+                const sameSenderAsPrev =
+                  !showDate && messages[idx - 1].sender_id === m.sender_id;
+                return (
+                  <div key={m.message_id} className="flex flex-col">
+                    {showDate && <DateSeparatorPill iso={m.created_at} />}
+                    <ChatMessageBubble
+                      message={m}
+                      mine={m.sender_id === user?.user_id}
+                      compactTop={sameSenderAsPrev}
+                      replyToMessage={
+                        m.reply_to_id
+                          ? messages.find((r) => r.message_id === m.reply_to_id) ??
+                            null
+                          : null
+                      }
+                      onReply={(msg) => {
+                        setEditingMessage(null);
+                        setReplyTo(msg);
+                      }}
+                      onEdit={(msg) => {
+                        setReplyTo(null);
+                        clearStagedMedia();
+                        setEditingMessage(msg);
+                        setDraft(msg.body || "");
+                      }}
+                      showReadReceipt={true}
+                    />
+                  </div>
+                );
+              })
             )}
             <div ref={bottomRef} />
           </div>
@@ -287,6 +391,19 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
             <p className="border-t border-line bg-loss-soft px-3 py-1.5 text-[11.5px] font-medium text-loss">
               {error}
             </p>
+          )}
+
+          {editingMessage && (
+            <EditBanner
+              editingMessage={editingMessage}
+              onCancel={() => {
+                setEditingMessage(null);
+                setDraft("");
+              }}
+            />
+          )}
+          {replyTo && (
+            <ReplyBanner replyTo={replyTo} onCancel={() => setReplyTo(null)} />
           )}
 
           {/* Composer */}
@@ -324,18 +441,26 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               )}
             </button>
 
+            <EmojiPickerPopover
+              onSelect={(emoji) => setDraft((prev) => prev + emoji)}
+            />
+
             <input
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Message ${peer.display_name}...`}
+              placeholder={
+                stagedMedia
+                  ? "Add a caption..."
+                  : `Message ${peer.display_name}...`
+              }
               maxLength={1000}
               autoFocus
               className="flex-1 min-w-0 rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
             />
             <button
               type="submit"
-              disabled={sending || uploading || !draft.trim()}
+              disabled={sending || uploading || (!draft.trim() && !stagedMedia)}
               aria-label="Send message"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white transition-colors hover:bg-brand-dark disabled:opacity-45 cursor-pointer"
             >
@@ -344,7 +469,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               </svg>
             </button>
           </form>
-        </>
+        </div>
       )}
     </div>
   );
