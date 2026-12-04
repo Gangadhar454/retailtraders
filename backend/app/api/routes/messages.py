@@ -1002,6 +1002,28 @@ async def send_message_to_user(
     if payload.message_type in ("image", "video") and not payload.media_url:
         raise HTTPException(status_code=422, detail="media_url is required for media messages")
 
+    pnl_snapshot_json: str | None = None
+    if payload.message_type == "pnl":
+        if payload.pnl_record_id is None:
+            raise HTTPException(status_code=422, detail="pnl_record_id is required for P&L messages")
+        rec = await db.scalar(
+            select(PnLRecord).where(
+                PnLRecord.record_id == payload.pnl_record_id,
+                PnLRecord.user_id == current_user.user_id,
+            )
+        )
+        if rec is None:
+            raise HTTPException(status_code=404, detail="P&L record not found")
+        pnl_snapshot_json = PnlMessageSnapshot(
+            record_id=rec.record_id,
+            date=rec.date,
+            net_pnl=float(rec.net_pnl),
+            is_verified=bool(rec.is_verified),
+            broker_source=rec.broker_source,
+            trade_count=int(rec.trade_count or 0),
+            notes=rec.notes,
+        ).model_dump_json()
+
     u1, u2 = _ordered_pair(current_user.user_id, peer.user_id)
     conv = await db.scalar(
         select(Conversation).where(
