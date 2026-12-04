@@ -112,9 +112,9 @@ class Settings(BaseSettings):
     admin_password: str = "admin123"
     simulation_enabled: bool = True
     simulation_all_hours: bool = False
-    simulation_interval_minutes: int = 1
-    simulation_interval_min_seconds: int = 30
-    simulation_interval_max_seconds: int = 60
+    simulation_interval_minutes: int = 2
+    simulation_interval_min_seconds: int = 120
+    simulation_interval_max_seconds: int = 240
 
     # --- Email & OTP (Resend) ---------------------------------------------
     resend_api_key: str = ""
