@@ -162,7 +162,7 @@ class UpstoxClient:
         """
 
         position_rows = await self._get_rows(
-            access_token, ("/portfolio/positions", "/portfolio/short-term-positions")
+            access_token, ("/portfolio/short-term-positions", "/portfolio/positions")
         )
         if not position_rows:
             raise UpstoxError(
@@ -228,6 +228,7 @@ class UpstoxClient:
         (`positions`, `trades`, `orders`, ...), so both shapes are unwrapped.
         """
         last_error: UpstoxError | None = None
+        had_empty_success = False
         for path in paths:
             try:
                 data = await self._get(access_token, path)
@@ -237,7 +238,9 @@ class UpstoxClient:
             rows = _rows_from_payload(data)
             if rows:
                 return rows
-            last_error = UpstoxError(f"Upstox returned no rows for {path.lstrip('/')}")
+            had_empty_success = True
+        if had_empty_success:
+            return []
         if last_error is not None and last_error.status_code < 400:
             return []
         raise last_error or UpstoxError("Upstox returned no data")
