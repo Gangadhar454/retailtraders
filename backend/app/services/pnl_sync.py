@@ -206,6 +206,7 @@ async def _recalculate_daily_record(
         record.manual_net_pnl = manual_pnl or None
         record.manual_trade_count = manual_trades if has_manual else 0
         record.has_manual_entry = has_manual
+        record.created_at = datetime.now(timezone.utc)
 
     await db.flush()
     return record
