@@ -9,7 +9,7 @@ interface HowItWorksModalProps {
   onClose: () => void;
 }
 
-type TabKey = "overview" | "publishing" | "leaderboard" | "tipping" | "security" | "faq";
+type TabKey = "overview" | "publishing" | "leaderboard" | "community" | "tipping" | "security" | "faq";
 
 interface TabItem {
   id: TabKey;
@@ -46,6 +46,16 @@ const TABS: TabItem[] = [
     icon: ({ className = "h-4 w-4" }) => (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
         <path d="M18 20V10M12 20V4M6 20v-6" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    id: "community",
+    label: "Communities & Chat",
+    badge: "Live",
+    icon: ({ className = "h-4 w-4" }) => (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     ),
   },
@@ -323,7 +333,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                         Why does my broker require reconnecting each morning?
                       </h4>
                       <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
-                        Under Indian exchange regulations (NSE/BSE) and broker compliance policies, all broker OAuth access tokens expire daily around <strong>6:00 AM IST</strong>. Simply re-authenticate each morning before publishing your day&apos;s results.
+                        Under Indian exchange regulations (NSE/BSE) and broker compliance policies, all broker OAuth access tokens expire daily around <strong>6:00 AM IST</strong>. Simply re-authenticate each morning before publishing your day&apos;s results. You can also connect and sync directly from inside any Community group using the <strong>Publish P&amp;L</strong> button.
                       </p>
                     </div>
                   </div>
@@ -375,6 +385,68 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                       <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
                         Located at the top of the homepage, the Retail Sentiment Banner computes the aggregate net P&amp;L across all participating traders in India for today. It reveals whether retail traders as a collective cohort are green or red during high-volatility expiry sessions.
                       </p>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "community" && (
+                  <div className="space-y-6">
+                    <div>
+                      <span className="badge text-brand border-brand/20 bg-brand-soft mb-2">
+                        Social &amp; Real-Time Chat
+                      </span>
+                      <h3 className="text-lg font-bold text-foreground">
+                        Communities, Groups &amp; Direct Messaging
+                      </h3>
+                      <p className="mt-1 text-[13.5px] leading-relaxed text-ink-soft">
+                        Connect with verified traders in structured{" "}
+                        <Link href="/community" onClick={onClose} className="text-brand font-medium hover:underline">
+                          Trading Communities
+                        </Link>{" "}
+                        or chat 1-on-1 with real-time delivery, media sharing, and verified P&amp;L cards.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="card p-4">
+                        <h4 className="text-[14px] font-semibold text-foreground">
+                          Communities &amp; Announcement Channels
+                        </h4>
+                        <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
+                          Join or create a Community to organize multiple topic groups under one roof. Every community includes an admin-only <strong>Announcements</strong> channel and a <strong>Community Info</strong> panel showing members and <strong>All-Time Cumulative Verified P&amp;L</strong>.
+                        </p>
+                      </div>
+
+                      <div className="card p-4">
+                        <h4 className="text-[14px] font-semibold text-foreground">
+                          Group Permissions &amp; Info
+                        </h4>
+                        <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
+                          Group admins can open <strong>Group Info</strong> to manage members and set posting permissions to <strong>Everyone</strong>, <strong>Only Admins</strong>, or <strong>Selected Members</strong>.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="rounded-lg border border-line bg-surface p-4">
+                        <h4 className="text-[13.5px] font-semibold text-foreground">
+                          In-Group Verified P&amp;L Publishing
+                        </h4>
+                        <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                          Click <strong>Publish P&amp;L</strong> right inside any eligible group to sync your Upstox or Angel One realised P&amp;L (even if you connect your broker mid-chat, you return straight to the group) and share an interactive verified P&amp;L card that updates the group&apos;s cumulative verified P&amp;L leaderboard.
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-line bg-surface p-4">
+                        <h4 className="text-[13.5px] font-semibold text-foreground">
+                          Rich Chat, @Mentions &amp; Offline Resilience
+                        </h4>
+                        <ul className="mt-1.5 space-y-1 text-[12px] text-ink-soft">
+                          <li>• <strong>@Mentions:</strong> Type <code>@</code> in a group to tag members with instant autocomplete and mention notifications.</li>
+                          <li>• <strong>Media &amp; Replies:</strong> Share photos and short videos (up to 1 minute), quote-reply, edit, or delete messages, and delete entire chats from your chat list.</li>
+                          <li>• <strong>Read Ticks &amp; Sync:</strong> Live delivery and blue read receipts with automatic reconnect syncing when your mobile network fluctuates.</li>
+                        </ul>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -532,6 +604,15 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                         </h4>
                         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
                           No. Your bank account number is never stored or displayed. Only your verified UPI ID (VPA) and the resolved bank name are shown to allow direct UPI tipping.
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-line bg-surface p-4">
+                        <h4 className="text-[13.5px] font-semibold text-foreground">
+                          Can I delete a chat or control who posts in my group?
+                        </h4>
+                        <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                          Yes. You can delete individual messages or remove a conversation from your chat list anytime. In groups, admins can open <strong>Group Info</strong> to switch posting permissions between <strong>Everyone</strong>, <strong>Only Admins</strong>, or <strong>Selected Members</strong>.
                         </p>
                       </div>
 

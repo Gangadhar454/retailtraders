@@ -16,7 +16,7 @@ import { formatINR, initials, pnlTone } from "@/lib/format";
 import type { CommunityItem, LeaderboardEntry, PublicUser } from "@/lib/types";
 
 function CommunityContent() {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const initialChat = searchParams.get("chat");
   const initialConv = searchParams.get("conv");
@@ -76,6 +76,7 @@ function CommunityContent() {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return;
     let cancelled = false;
     (async () => {
       try {
@@ -90,7 +91,7 @@ function CommunityContent() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated]);
+  }, [authLoading, isAuthenticated, user?.user_id]);
 
   async function handleCreateCommunity(e: React.FormEvent) {
     e.preventDefault();
