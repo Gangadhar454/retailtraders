@@ -240,9 +240,18 @@ function FeedPostCard({
           <button
             type="button"
             onClick={() => onMessageTrader(entry.user)}
-            className="text-[11.5px] font-semibold text-brand hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg bg-brand-soft/80 px-2.5 py-1 text-[11.5px] font-semibold text-brand transition-colors hover:bg-brand hover:text-white cursor-pointer"
           >
-            Message &rarr;
+            <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+              <path
+                d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Message
           </button>
         )}
       </div>

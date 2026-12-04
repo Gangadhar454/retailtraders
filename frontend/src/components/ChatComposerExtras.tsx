@@ -8,7 +8,8 @@ import {
   MAX_VIDEO_DURATION_SEC,
   readVideoDuration,
 } from "@/components/ChatMessageBubble";
-import type { DirectMessage } from "@/lib/types";
+import { UserAvatar } from "@/components/UserAvatar";
+import type { DirectMessage, GroupMember } from "@/lib/types";
 
 export interface StagedMedia {
   file: File;
@@ -494,4 +495,55 @@ export function prependOlderMessages(
   const existingIds = new Set(prev.map((m) => m.message_id));
   const uniqueOlder = older.filter((m) => !existingIds.has(m.message_id));
   return uniqueOlder.length > 0 ? [...uniqueOlder, ...prev] : prev;
+}
+
+export function MentionPickerPopover({
+  members,
+  activeIndex,
+  onSelect,
+}: {
+  members: GroupMember[];
+  activeIndex: number;
+  onSelect: (username: string) => void;
+}) {
+  if (members.length === 0) return null;
+  return (
+    <div className="border-t border-line bg-surface px-2 py-1.5 shadow-lg max-h-44 overflow-y-auto">
+      <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+        Mention member
+      </p>
+      <div className="space-y-0.5">
+        {members.map((m, idx) => (
+          <button
+            key={m.user.user_id}
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onSelect(m.user.username);
+            }}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors cursor-pointer ${
+              idx === activeIndex
+                ? "bg-brand-soft text-brand"
+                : "hover:bg-surface-alt text-foreground"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <UserAvatar user={m.user} className="h-6 w-6 shrink-0" />
+              <span className="truncate text-[12px] font-semibold">
+                {m.user.display_name}
+              </span>
+              <span className="truncate text-[11px] text-muted">
+                @{m.user.username}
+              </span>
+            </div>
+            {m.role === "admin" && (
+              <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                Admin
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }

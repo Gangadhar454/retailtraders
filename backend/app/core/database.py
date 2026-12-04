@@ -22,7 +22,7 @@ engine = create_async_engine(
     echo=settings.sql_echo,
     pool_pre_ping=True,
     **(
-        {"pool_size": 10, "max_overflow": 20}
+        {"pool_size": 10, "max_overflow": 15, "pool_recycle": 1800}
         if not settings.database_url.startswith("sqlite")
         else {}
     ),

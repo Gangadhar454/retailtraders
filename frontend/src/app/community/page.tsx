@@ -49,6 +49,7 @@ function CommunityContent() {
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupPerm, setNewGroupPerm] = useState<"everyone" | "admins" | "selected">("everyone");
   const [infoCommunityId, setInfoCommunityId] = useState<string | null>(null);
+  const [communityFilter, setCommunityFilter] = useState("");
   const [communityError, setCommunityError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -306,6 +307,15 @@ function CommunityContent() {
 
           {leftTab === "communities" && query.trim().length < 2 ? (
             <div className="space-y-3">
+              {!loadingCommunities && communities.length > 0 && (
+                <input
+                  type="search"
+                  value={communityFilter}
+                  onChange={(e) => setCommunityFilter(e.target.value)}
+                  placeholder="Search communities by name or topic..."
+                  className="w-full rounded-xl border border-line bg-surface px-3.5 py-2 text-[12.5px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
+                />
+              )}
               {loadingCommunities ? (
                 <div className="card p-6 text-center text-[12.5px] text-muted">
                   Loading communities...
@@ -329,7 +339,16 @@ function CommunityContent() {
                   )}
                 </div>
               ) : (
-                communities.map((c) => (
+                communities
+                  .filter((c) => {
+                    const q = communityFilter.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      c.name.toLowerCase().includes(q) ||
+                      (c.description || "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((c) => (
                   <div key={c.community_id} className="card overflow-hidden">
                     <div className="flex items-start justify-between gap-3 border-b border-line bg-surface-alt/40 px-4 py-3.5">
                       <div className="flex items-center gap-3 min-w-0">
@@ -377,13 +396,24 @@ function CommunityContent() {
                           </span>
                         )}
                         <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => setInfoCommunityId(c.community_id)}
-                            className="truncate text-left text-[14px] font-bold text-foreground hover:text-brand cursor-pointer"
-                          >
-                            {c.name}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setInfoCommunityId(c.community_id)}
+                              className="truncate text-left text-[14px] font-bold text-foreground hover:text-brand cursor-pointer"
+                            >
+                              {c.name}
+                            </button>
+                            {c.is_admin ? (
+                              <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                Admin
+                              </span>
+                            ) : c.is_member ? (
+                              <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">
+                                Joined
+                              </span>
+                            ) : null}
+                          </div>
                           <p className="truncate text-[12px] text-muted">
                             {c.member_count} {c.member_count === 1 ? "member" : "members"}
                             {c.description ? ` · ${c.description}` : ""}

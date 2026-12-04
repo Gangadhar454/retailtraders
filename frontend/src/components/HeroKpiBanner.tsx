@@ -53,7 +53,11 @@ export function HeroKpiBanner({
 
       <div className="relative z-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         {/* Welcome Copy & First-Time Visitor CTA */}
-        <div className="shrink-0 xl:max-w-[310px]">
+        <div className="shrink-0 xl:max-w-[325px]">
+          <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Live Market Pulse
+          </div>
           <h1 className="text-[20px] font-bold tracking-tight text-white sm:text-[25px]">
             Welcome to <span className="text-[#60A5FA]">NetPnL</span>
           </h1>
@@ -62,29 +66,36 @@ export function HeroKpiBanner({
           </p>
 
           {!isAuthenticated && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Link
-                href="/register"
-                className="rounded-xl bg-[#1D63ED] px-3.5 py-2 text-[12.5px] font-semibold text-white shadow-sm hover:bg-[#154EC4] transition-colors"
-              >
-                Join Free &amp; Sign In
-              </Link>
-              <Link
-                href="/community"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-[12.5px] font-semibold text-white backdrop-blur-xs hover:bg-white/20 transition-colors"
-              >
-                <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
-                  <path
-                    d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                Chat &amp; Communities
-              </Link>
-            </div>
+            <>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Link
+                  href="/register"
+                  className="rounded-xl bg-[#1D63ED] px-3.5 py-2 text-[12.5px] font-semibold text-white shadow-sm hover:bg-[#154EC4] transition-colors"
+                >
+                  Join Free &amp; Sign In
+                </Link>
+                <Link
+                  href="/community"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-[12.5px] font-semibold text-white backdrop-blur-xs hover:bg-white/20 transition-colors"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+                    <path
+                      d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  Chat &amp; Communities
+                </Link>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-blue-200/85">
+                <span className="rounded-md bg-white/10 px-2 py-0.5">✓ Broker-Verified</span>
+                <span className="rounded-md bg-white/10 px-2 py-0.5">🏆 Daily Ranks</span>
+                <span className="rounded-md bg-white/10 px-2 py-0.5">💬 Instant Chat</span>
+              </div>
+            </>
           )}
         </div>
 

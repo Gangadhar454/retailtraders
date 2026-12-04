@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { mediaApi } from "@/lib/api";
@@ -122,6 +123,7 @@ export function ChatMessageBubble({
   canDelete = false,
   onRetry,
   showReadReceipt = false,
+  currentUsername,
 }: {
   message: DirectMessage;
   mine: boolean;
@@ -134,6 +136,7 @@ export function ChatMessageBubble({
   canDelete?: boolean;
   onRetry?: (m: DirectMessage) => void;
   showReadReceipt?: boolean;
+  currentUsername?: string | null;
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const type = message.message_type || "text";
@@ -274,7 +277,9 @@ export function ChatMessageBubble({
 
           {message.body ? (
             <div className="px-3.5 py-2 text-[12.5px] leading-snug whitespace-pre-wrap break-words">
-              <span>{message.body}</span>
+              <span>
+                {renderBodyWithMentions(message.body, mine, currentUsername)}
+              </span>
               <span className="float-right ml-2.5 mt-1.5">{metaNode(false)}</span>
             </div>
           ) : !hasMedia ? (
@@ -327,6 +332,38 @@ export function ChatMessageBubble({
         )}
     </div>
   );
+}
+
+function renderBodyWithMentions(
+  body: string,
+  mine: boolean,
+  currentUsername?: string | null,
+) {
+  const parts = body.split(/(@[a-zA-Z0-9_]{2,32})/g);
+  return parts.map((part, idx) => {
+    if (!part.startsWith("@")) {
+      return <Fragment key={idx}>{part}</Fragment>;
+    }
+    const handle = part.slice(1);
+    const isSelf =
+      Boolean(currentUsername) &&
+      handle.toLowerCase() === currentUsername!.toLowerCase();
+    return (
+      <Link
+        key={idx}
+        href={`/u/${encodeURIComponent(handle)}`}
+        className={`rounded px-1 py-0.25 font-semibold hover:underline ${
+          mine
+            ? "bg-white/20 text-white"
+            : isSelf
+              ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+              : "bg-brand-soft text-brand"
+        }`}
+      >
+        {part}
+      </Link>
+    );
+  });
 }
 
 function ImageLightboxModal({

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -11,7 +12,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import CurrentUser, DbSession, user_by_username
 from app.core.database import AsyncSessionLocal
 from app.core.security import decode_token
-from app.models import Conversation, ConversationMember, DirectMessage, User
+from app.models import Conversation, ConversationMember, DirectMessage, Notification, User
 from app.schemas import (
     ConversationListResponse,
     ConversationPreviewOut,
@@ -258,19 +259,46 @@ async def list_conversations(
     dm_unread_map: dict[uuid.UUID, int] = {}
 
     if conv_ids:
-        recent_msgs = (
+        # 1) SQL grouped unread count for DM conversations
+        unread_rows = (
+            await db.execute(
+                select(DirectMessage.conversation_id, func.count())
+                .where(
+                    DirectMessage.conversation_id.in_(conv_ids),
+                    DirectMessage.recipient_id == current_user.user_id,
+                    DirectMessage.is_read.is_(False),
+                )
+                .group_by(DirectMessage.conversation_id)
+            )
+        ).all()
+        for cid, cnt in unread_rows:
+            dm_unread_map[cid] = int(cnt)
+
+        # 2) Fetch only the latest message per conversation (never scan full history)
+        latest_subq = (
+            select(
+                DirectMessage.conversation_id.label("cid"),
+                func.max(DirectMessage.created_at).label("max_ts"),
+            )
+            .where(DirectMessage.conversation_id.in_(conv_ids))
+            .group_by(DirectMessage.conversation_id)
+            .subquery()
+        )
+        latest_msgs = (
             await db.scalars(
                 select(DirectMessage)
                 .options(selectinload(DirectMessage.sender))
-                .where(DirectMessage.conversation_id.in_(conv_ids))
+                .join(
+                    latest_subq,
+                    (DirectMessage.conversation_id == latest_subq.c.cid)
+                    & (DirectMessage.created_at == latest_subq.c.max_ts),
+                )
                 .order_by(DirectMessage.created_at.desc())
             )
         ).all()
-        for m in recent_msgs:
+        for m in latest_msgs:
             if m.conversation_id not in last_msg_map:
                 last_msg_map[m.conversation_id] = m
-            if m.recipient_id == current_user.user_id and not m.is_read:
-                dm_unread_map[m.conversation_id] = dm_unread_map.get(m.conversation_id, 0) + 1
 
     # Gather all peer/member IDs for batch presence lookup
     presence_user_ids: list[uuid.UUID] = []
@@ -777,6 +805,28 @@ async def send_message_to_conversation(
         created_at=now,
     )
     db.add(msg)
+
+    if conv.type == "group" and "@" in body_text:
+        handles = {h.lower() for h in re.findall(r"@([a-zA-Z0-9_]{2,32})", body_text)}
+        if handles:
+            notified = 0
+            for member in conv.members:
+                if member.user_id == current_user.user_id:
+                    continue
+                if member.user and member.user.username.lower() in handles:
+                    db.add(
+                        Notification(
+                            user_id=member.user_id,
+                            type="mention",
+                            title=f"{current_user.display_name} mentioned you",
+                            body=f"in {conv.name or 'Group'}: {body_text[:100]}",
+                            href="/community",
+                            created_at=now,
+                        )
+                    )
+                    notified += 1
+                    if notified >= 10:
+                        break
 
     await db.commit()
     await db.refresh(msg)

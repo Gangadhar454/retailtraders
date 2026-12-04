@@ -11,6 +11,7 @@ import {
   EditBanner,
   EmojiPickerPopover,
   MediaPreviewScreen,
+  MentionPickerPopover,
   mergeLatestMessages,
   prependOlderMessages,
   ReplyBanner,
@@ -81,6 +82,7 @@ export function MessagesPanel({
   const [totalUnread, setTotalUnread] = useState(0);
   const [loading, setLoading] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
+  const [listFilter, setListFilter] = useState<"all" | "unread" | "groups">("all");
   const [groupModalOpen, setGroupModalOpen] = useState(false);
 
   // Active thread: either by conversationId (DM or Group) or by username (DM)
@@ -126,9 +128,11 @@ export function MessagesPanel({
   const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
   const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerInputRef = useRef<HTMLInputElement>(null);
   const groupAvatarInputRef = useRef<HTMLInputElement>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
   const isInitialThreadLoadRef = useRef(true);
@@ -667,6 +671,8 @@ export function MessagesPanel({
   }
 
   const filteredConversations = conversations.filter((c) => {
+    if (listFilter === "unread" && c.unread_count === 0) return false;
+    if (listFilter === "groups" && c.type !== "group") return false;
     const q = filterQuery.trim().toLowerCase();
     if (!q) return true;
     const label = (c.name || c.peer?.display_name || "").toLowerCase();
@@ -684,6 +690,37 @@ export function MessagesPanel({
   const onlineMembersCount = threadMembers.filter(
     (m) => m.is_online && m.user.user_id !== user?.user_id,
   ).length;
+
+  const mentionMatch =
+    threadType === "group" && canUserSend
+      ? draft.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/)
+      : null;
+  const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
+  const mentionCandidates =
+    mentionQuery !== null
+      ? threadMembers
+          .filter((m) => {
+            if (m.user.user_id === user?.user_id) return false;
+            if (!mentionQuery) return true;
+            return (
+              m.user.username.toLowerCase().includes(mentionQuery) ||
+              m.user.display_name.toLowerCase().includes(mentionQuery)
+            );
+          })
+          .slice(0, 6)
+      : [];
+  const safeMentionIndex =
+    mentionCandidates.length > 0
+      ? Math.min(mentionIndex, mentionCandidates.length - 1)
+      : 0;
+
+  function insertMention(username: string) {
+    setDraft((prev) =>
+      prev.replace(/(^|\s)@[a-zA-Z0-9_]*$/, `$1@${username} `),
+    );
+    setMentionIndex(0);
+    composerInputRef.current?.focus();
+  }
 
   const expandIcon = expanded ? (
     <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
@@ -1095,6 +1132,7 @@ export function MessagesPanel({
                       }}
                       onRetry={(msg) => void retryMessage(msg)}
                       showReadReceipt={threadType === "dm"}
+                      currentUsername={user?.username}
                     />
                   </div>
                 );
@@ -1119,6 +1157,13 @@ export function MessagesPanel({
           )}
           {replyTo && (
             <ReplyBanner replyTo={replyTo} onCancel={() => setReplyTo(null)} />
+          )}
+          {mentionCandidates.length > 0 && (
+            <MentionPickerPopover
+              members={mentionCandidates}
+              activeIndex={safeMentionIndex}
+              onSelect={insertMention}
+            />
           )}
 
           {threadType === "group" && !canUserSend ? (
@@ -1167,13 +1212,40 @@ export function MessagesPanel({
             />
 
             <input
+              ref={composerInputRef}
               type="text"
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setMentionIndex(0);
+              }}
+              onKeyDown={(e) => {
+                if (mentionCandidates.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMentionIndex((i) => (i + 1) % mentionCandidates.length);
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex(
+                    (i) =>
+                      (i - 1 + mentionCandidates.length) %
+                      mentionCandidates.length,
+                  );
+                } else if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  const picked = mentionCandidates[safeMentionIndex];
+                  if (picked) insertMention(picked.user.username);
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setDraft((prev) => prev.replace(/@([a-zA-Z0-9_]*)$/, "$1"));
+                }
+              }}
               placeholder={
                 stagedMedia
                   ? "Add a caption..."
-                  : `Message ${threadTitle || selectedUsername}...`
+                  : threadType === "group"
+                    ? `Message ${threadTitle || "group"} (type @ to mention)...`
+                    : `Message ${threadTitle || selectedUsername}...`
               }
               maxLength={1000}
               className="flex-1 min-w-0 rounded-xl border border-line bg-surface-alt px-3 py-2 text-[12.5px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
@@ -1194,7 +1266,7 @@ export function MessagesPanel({
       ) : (
         /* Conversation List */
         <>
-          <div className="border-b border-line px-3 py-2.5">
+          <div className="space-y-2 border-b border-line px-3 py-2.5">
             <input
               type="search"
               value={filterQuery}
@@ -1202,6 +1274,31 @@ export function MessagesPanel({
               placeholder="Filter chats & groups..."
               className="w-full rounded-lg border border-line bg-surface-alt px-3 py-1.5 text-[12px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
             />
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { key: "all", label: "All" },
+                  {
+                    key: "unread",
+                    label: totalUnread > 0 ? `Unread (${totalUnread})` : "Unread",
+                  },
+                  { key: "groups", label: "Groups" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setListFilter(tab.key)}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    listFilter === tab.key
+                      ? "bg-brand text-white"
+                      : "bg-surface-alt text-ink-soft hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex-1 divide-y divide-line overflow-y-auto">
@@ -1301,6 +1398,11 @@ export function MessagesPanel({
                           )}
                           {isGroup && (
                             <span className="shrink-0 rounded bg-surface-sunken px-1.5 py-0.5 text-[9.5px] font-semibold text-muted">
+                              {c.is_announcement
+                                ? "📢"
+                                : c.post_permission === "admins"
+                                  ? "🔒 "
+                                  : ""}
                               {c.member_count ?? 2}
                             </span>
                           )}

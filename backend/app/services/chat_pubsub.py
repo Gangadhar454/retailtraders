@@ -15,6 +15,7 @@ logger = logging.getLogger("netpnl.chat_ws")
 _CONNECTIONS: dict[str, set[WebSocket]] = defaultdict(set)
 _CHANNEL = "netpnl:chat:events"
 _listener_task: asyncio.Task[None] | None = None
+_pub_client = None
 
 
 async def register_ws(user_id: uuid.UUID, ws: WebSocket) -> None:
@@ -44,27 +45,34 @@ async def _deliver_local(target_user_ids: list[str], event: dict) -> None:
 
 
 async def publish_chat_event(target_user_ids: list[uuid.UUID], event: dict) -> None:
-    """Broadcast a chat event (new_message / typing) via Redis Pub/Sub or local fallback."""
+    """Broadcast a chat event (new_message / typing) via shared Redis Pub/Sub pool or local fallback."""
+    global _pub_client
     targets = [str(u) for u in dict.fromkeys(target_user_ids)]
     if not targets:
         return
 
     envelope = {"targets": targets, "event": event}
+    payload = json.dumps(envelope, default=str)
     try:
         import redis.asyncio as aioredis  # type: ignore[import-untyped]
 
-        client = aioredis.from_url(
-            settings.redis_url,
-            encoding="utf-8",
-            decode_responses=True,
-            socket_connect_timeout=0.5,
-            socket_timeout=0.5,
-        )
-        await client.publish(_CHANNEL, json.dumps(envelope, default=str))
-        await client.aclose()
+        if _pub_client is None:
+            _pub_client = aioredis.from_url(
+                settings.redis_url,
+                encoding="utf-8",
+                decode_responses=True,
+                socket_connect_timeout=0.5,
+                socket_timeout=0.5,
+            )
+        await _pub_client.publish(_CHANNEL, payload)
         return
     except Exception:
-        pass
+        if _pub_client is not None:
+            try:
+                await _pub_client.aclose()
+            except Exception:
+                pass
+            _pub_client = None
 
     await _deliver_local(targets, event)
 
