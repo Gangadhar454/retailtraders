@@ -8,6 +8,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { AvatarCropModal } from "@/components/AvatarCropModal";
 import { CommunityInfoModal } from "@/components/CommunityInfoModal";
 import { MessagesPanel } from "@/components/MessagesPanel";
+import { VerifiedCumulativePnlPill } from "@/components/PnlStatsDisplay";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { communitiesApi, mediaApi, publicApi, socialApi } from "@/lib/api";
@@ -18,11 +19,12 @@ function CommunityContent() {
   const { user, isAuthenticated } = useAuth();
   const searchParams = useSearchParams();
   const initialChat = searchParams.get("chat");
+  const initialConv = searchParams.get("conv");
 
   const [selectedChat, setSelectedChat] = useState<string | null | undefined>(
     undefined,
   );
-  const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(initialConv);
   const activeChat = selectedChat !== undefined ? selectedChat : initialChat;
   const [leftTab, setLeftTab] = useState<"communities" | "traders">(
     initialChat ? "traders" : "communities",
@@ -350,7 +352,7 @@ function CommunityContent() {
                   })
                   .map((c) => (
                   <div key={c.community_id} className="card overflow-hidden">
-                    <div className="flex items-start justify-between gap-3 border-b border-line bg-surface-alt/40 px-4 py-3.5">
+                    <div className="flex flex-col gap-2.5 border-b border-line bg-surface-alt/40 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between">
                       <div className="flex items-center gap-3 min-w-0">
                         {c.is_admin ? (
                           <label
@@ -395,8 +397,8 @@ function CommunityContent() {
                             {initials(c.name)}
                           </span>
                         )}
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => setInfoCommunityId(c.community_id)}
@@ -404,6 +406,10 @@ function CommunityContent() {
                             >
                               {c.name}
                             </button>
+                            <VerifiedCumulativePnlPill
+                              amount={c.cumulative_verified_pnl ?? 0}
+                              sharesCount={c.verified_shares_count ?? 0}
+                            />
                             {c.is_admin ? (
                               <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
                                 Admin
@@ -517,7 +523,7 @@ function CommunityContent() {
                               : ""
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
                             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface-sunken text-[12px]">
                               {g.is_announcement || (idx === 0 && g.name.includes("Announcements"))
                                 ? "📢"
@@ -526,6 +532,11 @@ function CommunityContent() {
                             <span className="truncate text-[13px] font-semibold text-foreground">
                               {g.name}
                             </span>
+                            <VerifiedCumulativePnlPill
+                              amount={g.cumulative_verified_pnl ?? 0}
+                              sharesCount={g.verified_shares_count ?? 0}
+                              compact
+                            />
                             {g.post_permission === "admins" && (
                               <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                                 Admins only
@@ -581,8 +592,8 @@ function CommunityContent() {
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar user={t} className="h-10 w-10 text-[12px]" />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <Link
                               href={`/u/${t.username}`}
                               className="truncate text-[13.5px] font-bold text-foreground hover:text-brand"
@@ -630,8 +641,8 @@ function CommunityContent() {
                           user={entry.user}
                           className="h-10 w-10 text-[12px]"
                         />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <Link
                               href={`/u/${entry.user.username}`}
                               className="truncate text-[13.5px] font-bold text-foreground hover:text-brand"

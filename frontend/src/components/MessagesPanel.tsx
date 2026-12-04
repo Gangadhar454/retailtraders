@@ -26,6 +26,8 @@ import {
 } from "@/components/ChatMessageBubble";
 import { GroupCreateModal } from "@/components/GroupCreateModal";
 import { GroupInfoModal } from "@/components/GroupInfoModal";
+import { GroupPublishPnlModal } from "@/components/GroupPublishPnlModal";
+import { VerifiedCumulativePnlPill } from "@/components/PnlStatsDisplay";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi, messagesApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
@@ -33,6 +35,7 @@ import type {
   ConversationPreview,
   DirectMessage,
   GroupMember,
+  PnlAggregateStats,
   PublicUser,
 } from "@/lib/types";
 import { type ChatWsEvent, useChatSocket } from "@/lib/useChatSocket";
@@ -106,7 +109,10 @@ export function MessagesPanel({
   const [canUserSend, setCanUserSend] = useState(true);
   const [isGroupAdmin, setIsGroupAdmin] = useState(false);
   const [threadCreatedAt, setThreadCreatedAt] = useState<string | null>(null);
+  const [threadPnlStats, setThreadPnlStats] = useState<PnlAggregateStats | null>(null);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
+  const [publishPnlOpen, setPublishPnlOpen] = useState(false);
+  const [autoSyncBroker, setAutoSyncBroker] = useState<string | null>(null);
   const [threadPeer, setThreadPeer] = useState<PublicUser | null>(null);
   const [threadMembers, setThreadMembers] = useState<GroupMember[]>([]);
   const [threadOnline, setThreadOnline] = useState(false);
@@ -182,6 +188,28 @@ export function MessagesPanel({
     isInitialThreadLoadRef.current = true;
   }, [activeThreadKey]);
 
+  // If returning from broker OAuth inside a group's Publish P&L dialog, reopen that group & auto-sync
+  useEffect(() => {
+    if (!isAuthenticated || typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem("netpnl.broker_return_context");
+      if (!raw) return;
+      const ctx = JSON.parse(raw) as {
+        conversationId?: string;
+        broker?: string;
+      };
+      if (!ctx.conversationId) return;
+      window.sessionStorage.removeItem("netpnl.broker_return_context");
+      void Promise.resolve().then(() => {
+        setSelectedConvId(ctx.conversationId!);
+        setAutoSyncBroker(ctx.broker || "upstox");
+        setPublishPnlOpen(true);
+      });
+    } catch {
+      // Ignore
+    }
+  }, [isAuthenticated]);
+
   const loadThread = useCallback(async () => {
     const key = effectiveConvId || selectedUsername || null;
     if (!isAuthenticated || !key) return;
@@ -200,6 +228,7 @@ export function MessagesPanel({
       setCanUserSend(res.can_current_user_send ?? true);
       setIsGroupAdmin(Boolean(res.is_current_user_admin));
       setThreadCreatedAt(res.created_at ?? null);
+      setThreadPnlStats(res.pnl_stats ?? null);
       setThreadPeer(res.peer ?? null);
       setThreadMembers(res.members ?? []);
       setThreadOnline(Boolean(res.is_online));
@@ -758,8 +787,8 @@ export function MessagesPanel({
         expanded
           ? "shadow-2xl"
           : inActiveThread
-            ? "h-[calc(100vh-16rem)] min-h-[360px] max-h-[540px]"
-            : "h-[calc(100vh-11rem)] min-h-[480px] max-h-[680px]"
+            ? "h-[calc(100dvh-15rem)] min-h-[340px] max-h-[540px]"
+            : "h-[calc(100dvh-11rem)] min-h-[440px] max-h-[680px]"
       }`}
     >
       {expanded && (
@@ -773,8 +802,8 @@ export function MessagesPanel({
       )}
       {/* Header */}
       {inActiveThread ? (
-        <div className="flex items-center justify-between gap-2.5 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-3.5 py-3 text-white">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-3 py-2.5 sm:px-3.5 sm:py-3 text-white">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {!singleUserMode && (
               <button
                 type="button"
@@ -868,15 +897,25 @@ export function MessagesPanel({
               )}
             </div>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <div className="flex items-center gap-1 min-w-0">
                 {threadType === "group" ? (
                   <button
                     type="button"
                     onClick={() => setGroupInfoOpen(true)}
-                    className="truncate text-left text-[13px] font-bold text-white hover:underline cursor-pointer"
+                    className="flex w-full min-w-0 items-center gap-1.5 text-left cursor-pointer"
                   >
-                    {threadTitle || "Group Chat"}
+                    <span className="truncate text-[13px] font-bold text-white hover:underline">
+                      {threadTitle || "Group Chat"}
+                    </span>
+                    {threadPnlStats && (
+                      <VerifiedCumulativePnlPill
+                        amount={threadPnlStats.cumulative_verified_pnl}
+                        sharesCount={threadPnlStats.verified_shares_count}
+                        compact
+                        darkBg
+                      />
+                    )}
                   </button>
                 ) : (
                   <Link
@@ -1173,10 +1212,25 @@ export function MessagesPanel({
                 : "🔒 Only selected members and admins can send messages in this group."}
             </div>
           ) : (
-            <form
-              onSubmit={handleSend}
-              className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
-            >
+            <>
+              {threadType === "group" && activeConvId && (
+                <div className="flex items-center justify-between border-t border-line bg-surface-alt/60 px-3 py-1.5">
+                  <span className="text-[11px] text-muted">
+                    Share your verified P&amp;L to this group
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPublishPnlOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-profit-soft px-2.5 py-1 text-[11px] font-bold text-profit hover:bg-profit hover:text-white transition-colors cursor-pointer"
+                  >
+                    📊 Publish P&amp;L
+                  </button>
+                </div>
+              )}
+              <form
+                onSubmit={handleSend}
+                className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
+              >
             <input
               ref={fileInputRef}
               type="file"
@@ -1261,6 +1315,7 @@ export function MessagesPanel({
               </svg>
             </button>
           </form>
+            </>
           )}
         </div>
       ) : (
@@ -1389,7 +1444,7 @@ export function MessagesPanel({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1 min-w-0">
                           <span className="truncate text-[13px] font-bold text-foreground">
                             {title}
                           </span>
@@ -1405,6 +1460,13 @@ export function MessagesPanel({
                                   : ""}
                               {c.member_count ?? 2}
                             </span>
+                          )}
+                          {isGroup && (
+                            <VerifiedCumulativePnlPill
+                              amount={c.cumulative_verified_pnl ?? 0}
+                              sharesCount={c.verified_shares_count ?? 0}
+                              compact
+                            />
                           )}
                         </div>
                         <span className="shrink-0 text-[11px] text-muted">
@@ -1523,29 +1585,52 @@ export function MessagesPanel({
         onConfirm={confirmGroupAvatarCrop}
       />
       {threadType === "group" && activeConvId && user && (
-        <GroupInfoModal
-          open={groupInfoOpen}
-          onClose={() => setGroupInfoOpen(false)}
-          conversationId={activeConvId}
-          name={threadTitle || "Group Chat"}
-          description={threadDescription}
-          avatarUrl={threadAvatar}
-          isAnnouncement={isAnnouncement}
-          postPermission={postPermission}
-          isAdmin={isGroupAdmin}
-          currentUserId={user.user_id}
-          createdAt={threadCreatedAt}
-          members={threadMembers}
-          onPickAvatar={() => groupAvatarInputRef.current?.click()}
-          onRefresh={() => {
-            void loadThread();
-            void loadConversations();
-          }}
-          onLeaveOrDelete={() => {
-            backToList();
-            void loadConversations();
-          }}
-        />
+        <>
+          <GroupInfoModal
+            open={groupInfoOpen}
+            onClose={() => setGroupInfoOpen(false)}
+            conversationId={activeConvId}
+            name={threadTitle || "Group Chat"}
+            description={threadDescription}
+            avatarUrl={threadAvatar}
+            isAnnouncement={isAnnouncement}
+            postPermission={postPermission}
+            isAdmin={isGroupAdmin}
+            currentUserId={user.user_id}
+            createdAt={threadCreatedAt}
+            members={threadMembers}
+            pnlStats={threadPnlStats}
+            onPickAvatar={() => groupAvatarInputRef.current?.click()}
+            onRefresh={() => {
+              void loadThread();
+              void loadConversations();
+            }}
+            onLeaveOrDelete={() => {
+              backToList();
+              void loadConversations();
+            }}
+          />
+          <GroupPublishPnlModal
+            open={publishPnlOpen}
+            onClose={() => {
+              setPublishPnlOpen(false);
+              setAutoSyncBroker(null);
+            }}
+            conversationId={activeConvId}
+            groupName={threadTitle || "Group"}
+            autoSyncBroker={autoSyncBroker}
+            onAutoSyncConsumed={() => setAutoSyncBroker(null)}
+            onShared={(msg) => {
+              setMessages((prev) =>
+                prev.some((m) => m.message_id === msg.message_id)
+                  ? prev
+                  : mergeLatestMessages(prev, [msg]),
+              );
+              void loadThread();
+              void loadConversations();
+            }}
+          />
+        </>
       )}
     </section>
   );

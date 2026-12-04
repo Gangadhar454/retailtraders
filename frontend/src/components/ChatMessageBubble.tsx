@@ -4,7 +4,9 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi } from "@/lib/api";
+import { formatDate, formatSignedINR } from "@/lib/format";
 import type { DirectMessage } from "@/lib/types";
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -146,11 +148,14 @@ export function ChatMessageBubble({
         ? "📷 Photo"
         : replyToMessage.message_type === "video"
           ? "🎬 Video"
-          : "Message")
+          : replyToMessage.message_type === "pnl"
+            ? "📊 Shared P&L"
+            : "Message")
     : "";
 
   const hasMedia =
     (type === "image" || type === "video") && Boolean(message.media_url);
+  const isPnlCard = type === "pnl" && Boolean(message.pnl_data);
 
   const metaNode = (onMedia: boolean) => (
     <span
@@ -275,6 +280,96 @@ export function ChatMessageBubble({
             </div>
           )}
 
+          {isPnlCard && message.pnl_data && (
+            <div
+              className={`min-w-[190px] w-full max-w-[260px] overflow-hidden rounded-xl border ${
+                mine
+                  ? "border-white/20 bg-white/10 text-white"
+                  : "border-line bg-surface-alt/70 text-foreground"
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between gap-2 px-3 py-1.5 text-[10.5px] font-bold ${
+                  message.pnl_data.net_pnl >= 0
+                    ? mine
+                      ? "bg-emerald-500/25 text-emerald-100"
+                      : "bg-profit-soft text-profit"
+                    : mine
+                      ? "bg-rose-500/25 text-rose-100"
+                      : "bg-loss-soft text-loss"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1">
+                  {message.pnl_data.is_verified ? (
+                    <>
+                      <VerifiedBadge size="sm" label="" />
+                      <span>Verified P&amp;L</span>
+                    </>
+                  ) : (
+                    <span>Self-Reported P&amp;L</span>
+                  )}
+                </span>
+                <span className="opacity-85">
+                  {formatDate(message.pnl_data.date)}
+                </span>
+              </div>
+
+              <div className="px-3 py-2.5">
+                <p
+                  className={`numeric text-[22px] font-extrabold tracking-tight ${
+                    message.pnl_data.net_pnl >= 0
+                      ? mine
+                        ? "text-emerald-200"
+                        : "text-profit"
+                      : mine
+                        ? "text-rose-200"
+                        : "text-loss"
+                  }`}
+                >
+                  {formatSignedINR(message.pnl_data.net_pnl)}
+                </p>
+                <p
+                  className={`mt-0.5 text-[11px] ${
+                    mine ? "text-white/75" : "text-muted"
+                  }`}
+                >
+                  {message.pnl_data.trade_count}{" "}
+                  {message.pnl_data.trade_count === 1 ? "trade" : "trades"}
+                  {message.pnl_data.broker_source
+                    ? ` · ${message.pnl_data.broker_source}`
+                    : ""}
+                </p>
+                {message.pnl_data.notes && !message.body && (
+                  <p
+                    className={`mt-1.5 text-[11.5px] leading-snug ${
+                      mine ? "text-white/90" : "text-ink-soft"
+                    }`}
+                  >
+                    {message.pnl_data.notes}
+                  </p>
+                )}
+              </div>
+
+              {message.sender_username && (
+                <div
+                  className={`flex items-center justify-between border-t px-3 py-1.5 text-[10.5px] ${
+                    mine
+                      ? "border-white/15 text-white/80"
+                      : "border-line text-muted"
+                  }`}
+                >
+                  <Link
+                    href={`/u/${encodeURIComponent(message.sender_username)}`}
+                    className="font-semibold hover:underline"
+                  >
+                    View @{message.sender_username} &rarr;
+                  </Link>
+                  {!message.body && metaNode(false)}
+                </div>
+              )}
+            </div>
+          )}
+
           {message.body ? (
             <div className="px-3.5 py-2 text-[12.5px] leading-snug whitespace-pre-wrap break-words">
               <span>
@@ -282,12 +377,14 @@ export function ChatMessageBubble({
               </span>
               <span className="float-right ml-2.5 mt-1.5">{metaNode(false)}</span>
             </div>
-          ) : !hasMedia ? (
+          ) : !hasMedia && !isPnlCard ? (
+            <div className="px-3 py-1.5">{metaNode(false)}</div>
+          ) : isPnlCard && !message.sender_username ? (
             <div className="px-3 py-1.5">{metaNode(false)}</div>
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <div className="flex shrink-0 items-center gap-1 opacity-75 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
           {onReply && (
             <button
               type="button"

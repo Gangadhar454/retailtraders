@@ -564,6 +564,37 @@ class MediaPresignResponse(BaseModel):
     message_type: str
 
 
+class PnlMessageSnapshot(BaseModel):
+    record_id: uuid.UUID
+    date: date_type
+    net_pnl: float
+    is_verified: bool = False
+    broker_source: str | None = None
+    trade_count: int = 0
+    notes: str | None = None
+
+
+class PnlContributorStat(BaseModel):
+    user_id: uuid.UUID
+    username: str
+    display_name: str
+    avatar_seed: str
+    avatar_url: str | None = None
+    verified_pnl: float = 0.0
+    total_pnl: float = 0.0
+    shares_count: int = 0
+
+
+class PnlAggregateStats(BaseModel):
+    cumulative_verified_pnl: float = 0.0
+    total_published_pnl: float = 0.0
+    today_verified_pnl: float = 0.0
+    verified_shares_count: int = 0
+    total_shares_count: int = 0
+    win_rate_pct: int = 0
+    top_contributors: list[PnlContributorStat] = Field(default_factory=list)
+
+
 class DirectMessageOut(BaseModel):
     message_id: uuid.UUID
     conversation_id: uuid.UUID
@@ -576,6 +607,8 @@ class DirectMessageOut(BaseModel):
     media_url: str | None = None
     thumbnail_url: str | None = None
     duration_sec: int | None = None
+    pnl_record_id: uuid.UUID | None = None
+    pnl_data: PnlMessageSnapshot | None = None
     reply_to_id: uuid.UUID | None = None
     is_read: bool
     edited_at: UtcDateTime | None = None
@@ -588,10 +621,11 @@ class DirectMessageUpdate(BaseModel):
 
 class DirectMessageCreate(BaseModel):
     body: str = Field(default="", max_length=1000)
-    message_type: str = Field(default="text", pattern="^(text|image|video)$")
+    message_type: str = Field(default="text", pattern="^(text|image|video|pnl)$")
     media_url: str | None = None
     thumbnail_url: str | None = None
     duration_sec: int | None = Field(default=None, ge=0, le=60)
+    pnl_record_id: uuid.UUID | None = None
     reply_to_id: uuid.UUID | None = None
 
 
@@ -642,6 +676,8 @@ class ConversationPreviewOut(BaseModel):
     unread_count: int = 0
     is_online: bool = False
     last_seen_at: UtcDateTime | None = None
+    cumulative_verified_pnl: float = 0.0
+    verified_shares_count: int = 0
 
 
 class ConversationListResponse(BaseModel):
@@ -666,6 +702,7 @@ class ConversationThreadResponse(BaseModel):
     is_online: bool = False
     last_seen_at: UtcDateTime | None = None
     has_more: bool = False
+    pnl_stats: PnlAggregateStats | None = None
     messages: list[DirectMessageOut]
 
 
@@ -717,6 +754,8 @@ class CommunityGroupOut(BaseModel):
     member_count: int = 1
     is_announcement: bool = False
     post_permission: str = "everyone"
+    cumulative_verified_pnl: float = 0.0
+    verified_shares_count: int = 0
 
 
 class CommunityMemberOut(BaseModel):
@@ -733,12 +772,15 @@ class CommunityOut(BaseModel):
     member_count: int = 1
     is_member: bool = False
     is_admin: bool = False
+    cumulative_verified_pnl: float = 0.0
+    verified_shares_count: int = 0
     groups: list[CommunityGroupOut] = Field(default_factory=list)
     created_at: UtcDateTime
 
 
 class CommunityDetailOut(CommunityOut):
     members: list[CommunityMemberOut] = Field(default_factory=list)
+    pnl_stats: PnlAggregateStats | None = None
 
 
 class CommunityCreateRequest(BaseModel):

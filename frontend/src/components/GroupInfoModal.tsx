@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
+import { PnlStatsSummaryCard } from "@/components/PnlStatsDisplay";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { messagesApi } from "@/lib/api";
-import type { GroupMember } from "@/lib/types";
+import type { GroupMember, PnlAggregateStats } from "@/lib/types";
 
 interface GroupInfoModalProps {
   open: boolean;
@@ -22,6 +23,7 @@ interface GroupInfoModalProps {
   currentUserId: string;
   createdAt?: string | null;
   members: GroupMember[];
+  pnlStats?: PnlAggregateStats | null;
   onPickAvatar?: () => void;
   onRefresh: () => void;
   onLeaveOrDelete: (action: "left" | "deleted") => void;
@@ -54,6 +56,7 @@ export function GroupInfoModal({
   currentUserId,
   createdAt,
   members,
+  pnlStats,
   onPickAvatar,
   onRefresh,
   onLeaveOrDelete,
@@ -332,6 +335,13 @@ export function GroupInfoModal({
             )}
           </div>
 
+          {/* Verified P&L & Stats */}
+          <PnlStatsSummaryCard
+            stats={pnlStats}
+            title="Group Verified P&L & Stats"
+            onNavigate={onClose}
+          />
+
           {/* Messaging Permissions */}
           <div className="rounded-xl border border-line bg-surface-alt/50 p-3 space-y-2">
             <div className="flex items-center justify-between">
@@ -404,7 +414,7 @@ export function GroupInfoModal({
                 return (
                   <div
                     key={m.user.user_id}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5"
+                    className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <Link
                       href={`/u/${m.user.username}`}

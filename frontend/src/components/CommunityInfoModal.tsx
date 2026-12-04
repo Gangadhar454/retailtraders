@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import {
+  PnlStatsSummaryCard,
+  VerifiedCumulativePnlPill,
+} from "@/components/PnlStatsDisplay";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { communitiesApi } from "@/lib/api";
@@ -267,6 +271,13 @@ export function CommunityInfoModal({
                 )}
               </div>
 
+              {/* Verified P&L & Stats */}
+              <PnlStatsSummaryCard
+                stats={detail.pnl_stats}
+                title="Community Verified P&L & Stats"
+                onNavigate={onClose}
+              />
+
               {/* Channels & Groups */}
               <div>
                 <p className="mb-2 text-[11.5px] font-bold uppercase tracking-wider text-muted">
@@ -284,10 +295,17 @@ export function CommunityInfoModal({
                       className="flex w-full items-center justify-between rounded-xl border border-line bg-surface-alt/50 px-3 py-2 text-left hover:border-brand/40 cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-[12.5px] font-semibold text-foreground">
-                          {g.is_announcement ? "📢 " : "# "}
-                          {g.name}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="truncate text-[12.5px] font-semibold text-foreground">
+                            {g.is_announcement ? "📢 " : "# "}
+                            {g.name}
+                          </p>
+                          <VerifiedCumulativePnlPill
+                            amount={g.cumulative_verified_pnl ?? 0}
+                            sharesCount={g.verified_shares_count ?? 0}
+                            compact
+                          />
+                        </div>
                         <p className="text-[10.5px] text-muted">
                           {g.post_permission === "admins"
                             ? "Only admins can send messages"
@@ -316,7 +334,7 @@ export function CommunityInfoModal({
                     return (
                       <div
                         key={m.user.user_id}
-                        className="flex items-center justify-between gap-2 px-3 py-2.5"
+                        className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                       >
                         <Link
                           href={`/u/${m.user.username}`}

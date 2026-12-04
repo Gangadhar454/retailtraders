@@ -485,10 +485,17 @@ class DirectMessage(Base):
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=True
     )
     body: Mapped[str] = mapped_column(String(1000), default="")
-    message_type: Mapped[str] = mapped_column(String(16), default="text")  # text | image | video
+    message_type: Mapped[str] = mapped_column(String(16), default="text")  # text | image | video | pnl
     media_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     thumbnail_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pnl_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("pnl_records.record_id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    pnl_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
     reply_to_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

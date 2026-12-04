@@ -19,6 +19,7 @@ import type {
   LinkedBroker,
   MediaPresignResponse,
   NotificationItem,
+  PnLRecord,
   PostComment,
   PublishHistoryResponse,
   ReactionSummary,
@@ -534,7 +535,7 @@ export const userApi = {
     notes?: string | null;
     trade_count?: number;
     win_rate?: number | null;
-  }) => apiFetch("/api/v1/pnl/", { method: "POST", body: input, auth: true }),
+  }): Promise<PnLRecord> => apiFetch<PnLRecord>("/api/v1/pnl/", { method: "POST", body: input, auth: true }),
 
   publishHistory: (params: { limit?: number; offset?: number } = {}) => {
     const query = new URLSearchParams();
@@ -553,7 +554,8 @@ export const userApi = {
       { method: "POST", auth: true },
     ),
 
-  myRecords: () => apiFetch("/api/v1/pnl/mine", { auth: true }),
+  myRecords: (): Promise<PnLRecord[]> =>
+    apiFetch<PnLRecord[]>("/api/v1/pnl/mine", { auth: true }),
 
   deleteRecord: (id: string) =>
     apiFetch<void>(`/api/v1/pnl/${id}`, { method: "DELETE", auth: true }),
@@ -827,9 +829,10 @@ export const messagesApi = {
     conversationId: string,
     input: {
       body?: string;
-      message_type?: "text" | "image" | "video";
+      message_type?: "text" | "image" | "video" | "pnl";
       media_url?: string;
       duration_sec?: number;
+      pnl_record_id?: string;
       reply_to_id?: string;
     },
   ): Promise<DirectMessage> =>

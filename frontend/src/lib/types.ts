@@ -294,6 +294,37 @@ export interface DonateEligibility {
   reason: string | null;
 }
 
+export interface PnlMessageSnapshot {
+  record_id: string;
+  date: string;
+  net_pnl: number;
+  is_verified: boolean;
+  broker_source?: string | null;
+  trade_count: number;
+  notes?: string | null;
+}
+
+export interface PnlContributorStat {
+  user_id: string;
+  username: string;
+  display_name: string;
+  avatar_seed: string;
+  avatar_url?: string | null;
+  verified_pnl: number;
+  total_pnl: number;
+  shares_count: number;
+}
+
+export interface PnlAggregateStats {
+  cumulative_verified_pnl: number;
+  total_published_pnl: number;
+  today_verified_pnl: number;
+  verified_shares_count: number;
+  total_shares_count: number;
+  win_rate_pct: number;
+  top_contributors: PnlContributorStat[];
+}
+
 export interface DirectMessage {
   message_id: string;
   conversation_id: string;
@@ -302,10 +333,12 @@ export interface DirectMessage {
   sender_username?: string | null;
   recipient_id?: string | null;
   body: string;
-  message_type?: "text" | "image" | "video";
+  message_type?: "text" | "image" | "video" | "pnl";
   media_url?: string | null;
   thumbnail_url?: string | null;
   duration_sec?: number | null;
+  pnl_record_id?: string | null;
+  pnl_data?: PnlMessageSnapshot | null;
   reply_to_id?: string | null;
   is_read: boolean;
   edited_at?: string | null;
@@ -338,6 +371,8 @@ export interface ConversationPreview {
   unread_count: number;
   is_online?: boolean;
   last_seen_at?: string | null;
+  cumulative_verified_pnl?: number;
+  verified_shares_count?: number;
 }
 
 export interface ConversationListResponse {
@@ -362,6 +397,7 @@ export interface ConversationThreadResponse {
   is_online?: boolean;
   last_seen_at?: string | null;
   has_more?: boolean;
+  pnl_stats?: PnlAggregateStats | null;
   messages: DirectMessage[];
 }
 
@@ -379,6 +415,8 @@ export interface CommunityGroup {
   member_count: number;
   is_announcement?: boolean;
   post_permission?: "everyone" | "admins" | "selected";
+  cumulative_verified_pnl?: number;
+  verified_shares_count?: number;
 }
 
 export interface CommunityMember {
@@ -395,12 +433,15 @@ export interface CommunityItem {
   member_count: number;
   is_member: boolean;
   is_admin: boolean;
+  cumulative_verified_pnl?: number;
+  verified_shares_count?: number;
   groups: CommunityGroup[];
   created_at: string;
 }
 
 export interface CommunityDetail extends CommunityItem {
   members: CommunityMember[];
+  pnl_stats?: PnlAggregateStats | null;
 }
 
 export interface PostComment {

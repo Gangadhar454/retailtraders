@@ -43,6 +43,25 @@ function friendly(message: string): string {
   return message;
 }
 
+function resolveReturnUrl(broker: string): string {
+  const fallback = `/publish?broker=${broker}`;
+  try {
+    const raw = window.sessionStorage.getItem("netpnl.broker_return_context");
+    if (!raw) return fallback;
+    const ctx = JSON.parse(raw) as {
+      path?: string;
+      conversationId?: string;
+      broker?: string;
+    };
+    if (ctx.path && ctx.conversationId) {
+      return `${ctx.path}?conv=${encodeURIComponent(ctx.conversationId)}&broker=${encodeURIComponent(ctx.broker || broker)}`;
+    }
+  } catch {
+    // Ignore malformed storage
+  }
+  return fallback;
+}
+
 function CallbackInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -81,7 +100,7 @@ function CallbackInner() {
         setStatus("success");
         setMessage(`${brokerLabel} connected. Fetching today's P&L…`);
         window.setTimeout(() => {
-          router.replace(`/publish?broker=${broker}`);
+          router.replace(resolveReturnUrl(broker));
           router.refresh();
         }, 900);
         return;
@@ -109,7 +128,7 @@ function CallbackInner() {
         setStatus("success");
         setMessage(`${brokerLabel} connected. Fetching today's P&L…`);
         window.setTimeout(() => {
-          router.replace(`/publish?broker=${broker}`);
+          router.replace(resolveReturnUrl(broker));
           router.refresh();
         }, 900);
       } catch (err) {

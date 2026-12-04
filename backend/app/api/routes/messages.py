@@ -12,7 +12,14 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import CurrentUser, DbSession, user_by_username
 from app.core.database import AsyncSessionLocal
 from app.core.security import decode_token
-from app.models import Conversation, ConversationMember, DirectMessage, Notification, User
+from app.models import (
+    Conversation,
+    ConversationMember,
+    DirectMessage,
+    Notification,
+    PnLRecord,
+    User,
+)
 from app.schemas import (
     ConversationListResponse,
     ConversationPreviewOut,
@@ -25,9 +32,11 @@ from app.schemas import (
     GroupMemberOut,
     GroupMemberUpdateRequest,
     GroupUpdateRequest,
+    PnlMessageSnapshot,
     PublicUser,
 )
 from app.services.chat_pubsub import publish_chat_event, register_ws, unregister_ws
+from app.services.group_pnl import compute_pnl_stats_by_group
 from app.services.presence import get_presence, get_presence_batch, mark_online
 
 router = APIRouter(tags=["messages"])
@@ -114,6 +123,12 @@ async def _fetch_messages_page(
 
 def _msg_out(m: DirectMessage, sender: User | None = None) -> DirectMessageOut:
     s = sender or getattr(m, "sender", None)
+    pnl_data: PnlMessageSnapshot | None = None
+    if m.pnl_snapshot:
+        try:
+            pnl_data = PnlMessageSnapshot.model_validate_json(m.pnl_snapshot)
+        except Exception:
+            pnl_data = None
     return DirectMessageOut(
         message_id=m.message_id,
         conversation_id=m.conversation_id,
@@ -126,6 +141,8 @@ def _msg_out(m: DirectMessage, sender: User | None = None) -> DirectMessageOut:
         media_url=m.media_url,
         thumbnail_url=m.thumbnail_url,
         duration_sec=m.duration_sec,
+        pnl_record_id=m.pnl_record_id,
+        pnl_data=pnl_data,
         reply_to_id=m.reply_to_id,
         is_read=m.is_read,
         edited_at=m.edited_at,
@@ -140,6 +157,8 @@ def _preview_text(m: DirectMessage | None) -> str | None:
         return m.body or "📷 Photo"
     if m.message_type == "video":
         return m.body or "🎬 Video"
+    if m.message_type == "pnl":
+        return "📊 Shared P&L"
     return m.body
 
 
@@ -313,6 +332,8 @@ async def list_conversations(
                 presence_user_ids.append(pid)
 
     presence_map = await get_presence_batch(presence_user_ids)
+    group_cids = [c.conversation_id for c in convs if c.type == "group"]
+    group_pnl_map = await compute_pnl_stats_by_group(db, group_cids)
 
     previews: list[ConversationPreviewOut] = []
     total_unread = 0
@@ -369,6 +390,16 @@ async def list_conversations(
                     unread_count=unread,
                     is_online=any_online,
                     last_seen_at=None,
+                    cumulative_verified_pnl=(
+                        group_pnl_map[c.conversation_id].cumulative_verified_pnl
+                        if c.conversation_id in group_pnl_map
+                        else 0.0
+                    ),
+                    verified_shares_count=(
+                        group_pnl_map[c.conversation_id].verified_shares_count
+                        if c.conversation_id in group_pnl_map
+                        else 0
+                    ),
                 )
             )
         else:
@@ -514,6 +545,7 @@ async def get_conversation_thread(
             m.is_online for m in members_out if m.user.user_id != current_user.user_id
         )
         can_send, is_admin = _can_user_send(conv, current_user.user_id)
+        group_stats_map = await compute_pnl_stats_by_group(db, [conv.conversation_id])
         return ConversationThreadResponse(
             conversation_id=conv.conversation_id,
             type="group",
@@ -529,6 +561,7 @@ async def get_conversation_thread(
             members=members_out,
             is_online=any_online,
             has_more=has_more,
+            pnl_stats=group_pnl_map_val if (group_pnl_map_val := group_stats_map.get(conv.conversation_id)) else None,
             messages=[_msg_out(m) for m in msgs],
         )
 
@@ -765,6 +798,29 @@ async def send_message_to_conversation(
     if payload.message_type == "video" and payload.duration_sec is not None and payload.duration_sec > 60:
         raise HTTPException(status_code=422, detail="Video duration cannot exceed 60 seconds")
 
+    pnl_snapshot_json: str | None = None
+    if payload.message_type == "pnl":
+        if payload.pnl_record_id is None:
+            raise HTTPException(status_code=422, detail="pnl_record_id is required for P&L messages")
+        rec = await db.scalar(
+            select(PnLRecord).where(
+                PnLRecord.record_id == payload.pnl_record_id,
+                PnLRecord.user_id == current_user.user_id,
+            )
+        )
+        if rec is None:
+            raise HTTPException(status_code=404, detail="P&L record not found")
+        snap = PnlMessageSnapshot(
+            record_id=rec.record_id,
+            date=rec.date,
+            net_pnl=float(rec.net_pnl),
+            is_verified=bool(rec.is_verified),
+            broker_source=rec.broker_source,
+            trade_count=int(rec.trade_count or 0),
+            notes=rec.notes,
+        )
+        pnl_snapshot_json = snap.model_dump_json()
+
     if payload.reply_to_id is not None:
         ref = await db.scalar(
             select(DirectMessage.message_id).where(
@@ -800,6 +856,8 @@ async def send_message_to_conversation(
         media_url=payload.media_url,
         thumbnail_url=payload.thumbnail_url,
         duration_sec=payload.duration_sec,
+        pnl_record_id=payload.pnl_record_id if payload.message_type == "pnl" else None,
+        pnl_snapshot=pnl_snapshot_json,
         reply_to_id=payload.reply_to_id,
         is_read=False,
         created_at=now,
@@ -969,6 +1027,8 @@ async def send_message_to_user(
         media_url=payload.media_url,
         thumbnail_url=payload.thumbnail_url,
         duration_sec=payload.duration_sec,
+        pnl_record_id=payload.pnl_record_id if payload.message_type == "pnl" else None,
+        pnl_snapshot=pnl_snapshot_json,
         reply_to_id=payload.reply_to_id,
         is_read=False,
         created_at=now,

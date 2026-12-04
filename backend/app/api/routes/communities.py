@@ -19,13 +19,22 @@ from app.schemas import (
     CommunityMemberRoleRequest,
     CommunityOut,
     CommunityUpdateRequest,
-    PublicUser,
+    PnlAggregateStats,
+)
+from app.services.group_pnl import (
+    compute_community_pnl_stats,
+    compute_pnl_stats_by_group,
 )
 
 router = APIRouter(prefix="/communities", tags=["communities"])
 
 
-def _to_out(c: Community, current_user_id: uuid.UUID | None) -> CommunityOut:
+def _to_out(
+    c: Community,
+    current_user_id: uuid.UUID | None,
+    group_stats: dict[uuid.UUID, PnlAggregateStats] | None = None,
+    comm_stats: dict[uuid.UUID, PnlAggregateStats] | None = None,
+) -> CommunityOut:
     member_ids = {m.user_id for m in c.members}
     is_member = bool(current_user_id and current_user_id in member_ids)
     is_admin = bool(
@@ -40,9 +49,20 @@ def _to_out(c: Community, current_user_id: uuid.UUID | None) -> CommunityOut:
             member_count=len(g.members),
             is_announcement=bool(g.is_announcement),
             post_permission=g.post_permission or "everyone",
+            cumulative_verified_pnl=(
+                group_stats[g.conversation_id].cumulative_verified_pnl
+                if group_stats and g.conversation_id in group_stats
+                else 0.0
+            ),
+            verified_shares_count=(
+                group_stats[g.conversation_id].verified_shares_count
+                if group_stats and g.conversation_id in group_stats
+                else 0
+            ),
         )
         for g in c.groups
     ]
+    c_stat = comm_stats.get(c.community_id) if comm_stats else None
     return CommunityOut(
         community_id=c.community_id,
         name=c.name,
@@ -51,6 +71,8 @@ def _to_out(c: Community, current_user_id: uuid.UUID | None) -> CommunityOut:
         member_count=len(c.members),
         is_member=is_member,
         is_admin=is_admin,
+        cumulative_verified_pnl=c_stat.cumulative_verified_pnl if c_stat else 0.0,
+        verified_shares_count=c_stat.verified_shares_count if c_stat else 0,
         groups=groups_out,
         created_at=c.created_at,
     )
@@ -72,7 +94,13 @@ async def list_communities(
         )
     ).all()
     uid = current_user.user_id if current_user else None
-    return [_to_out(c, uid) for c in rows]
+    all_group_ids = [g.conversation_id for c in rows for g in c.groups]
+    comm_groups_map = {
+        c.community_id: [g.conversation_id for g in c.groups] for c in rows
+    }
+    group_stats = await compute_pnl_stats_by_group(db, all_group_ids)
+    comm_stats = await compute_community_pnl_stats(db, comm_groups_map)
+    return [_to_out(c, uid, group_stats, comm_stats) for c in rows]
 
 
 @router.post("", response_model=CommunityOut)
@@ -301,7 +329,15 @@ async def get_community_detail(
     if comm is None:
         raise HTTPException(status_code=404, detail="Community not found")
 
-    base = _to_out(comm, current_user.user_id if current_user else None)
+    group_ids = [g.conversation_id for g in comm.groups]
+    group_stats = await compute_pnl_stats_by_group(db, group_ids)
+    comm_stats = await compute_community_pnl_stats(db, {comm.community_id: group_ids})
+    base = _to_out(
+        comm,
+        current_user.user_id if current_user else None,
+        group_stats,
+        comm_stats,
+    )
     sorted_members = sorted(
         comm.members,
         key=lambda m: (0 if m.role == "admin" else 1, m.joined_at),
@@ -316,6 +352,7 @@ async def get_community_detail(
             )
             for m in sorted_members
         ],
+        pnl_stats=comm_stats.get(comm.community_id),
     )
 
 
