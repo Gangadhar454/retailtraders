@@ -1,17 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useAuth } from "@/components/AuthProvider";
-import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { ApiError, messagesApi, publicApi, userApi } from "@/lib/api";
-import { formatDate, formatSignedINR } from "@/lib/format";
 import type {
   BrokerOption,
   DirectMessage,
   LinkedBroker,
-  PnLRecord,
 } from "@/lib/types";
 
 interface GroupPublishPnlModalProps {
@@ -67,13 +64,20 @@ export function GroupPublishPnlModal({
   const [selectedBroker, setSelectedBroker] = useState("upstox");
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  const [recentRecords, setRecentRecords] = useState<PnLRecord[]>([]);
-  const [loadingData, setLoadingData] = useState(false);
   const [amount, setAmount] = useState("");
   const [trades, setTrades] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const autoSyncStartedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -82,34 +86,25 @@ export function GroupPublishPnlModal({
       if (cancelled) return;
       setError(null);
       setSessionExpired(false);
-      setLoadingData(true);
       void Promise.allSettled([
         publicApi.supportedBrokers(),
         userApi.brokers(),
-        userApi.myRecords(),
-      ])
-        .then(([catRes, linksRes, recsRes]) => {
-          if (cancelled) return;
-          if (catRes.status === "fulfilled" && catRes.value.length > 0) {
-            setBrokers(catRes.value);
+      ]).then(([catRes, linksRes]) => {
+        if (cancelled) return;
+        if (catRes.status === "fulfilled" && catRes.value.length > 0) {
+          setBrokers(catRes.value);
+        }
+        if (linksRes.status === "fulfilled") {
+          const activeLinks = linksRes.value ?? [];
+          setLinks(activeLinks);
+          const firstActive = activeLinks.find((l) => l.is_active);
+          if (firstActive) {
+            setSelectedBroker(
+              firstActive.broker_name.toLowerCase().replace(/\s+/g, "_"),
+            );
           }
-          if (linksRes.status === "fulfilled") {
-            const activeLinks = linksRes.value ?? [];
-            setLinks(activeLinks);
-            const firstActive = activeLinks.find((l) => l.is_active);
-            if (firstActive) {
-              setSelectedBroker(
-                firstActive.broker_name.toLowerCase().replace(/\s+/g, "_"),
-              );
-            }
-          }
-          if (recsRes.status === "fulfilled") {
-            setRecentRecords((recsRes.value ?? []).slice(0, 3));
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingData(false);
-        });
+        }
+      });
     });
     return () => {
       cancelled = true;
@@ -117,12 +112,18 @@ export function GroupPublishPnlModal({
   }, [open]);
 
   useEffect(() => {
-    if (!open || !autoSyncBroker) return;
-    let cancelled = false;
+    if (!open) {
+      autoSyncStartedRef.current = null;
+      return;
+    }
+    if (!autoSyncBroker) return;
+    const key = `${conversationId}:${autoSyncBroker}`;
+    if (autoSyncStartedRef.current === key) return;
+    autoSyncStartedRef.current = key;
+
     const brokerToSync = autoSyncBroker;
-    onAutoSyncConsumed?.();
     void Promise.resolve().then(async () => {
-      if (cancelled) return;
+      if (!mountedRef.current) return;
       setMode("broker");
       setSelectedBroker(brokerToSync);
       setBusy(true);
@@ -138,12 +139,12 @@ export function GroupPublishPnlModal({
           pnl_record_id: res.record.record_id,
           body: res.record.notes?.trim() || "",
         });
-        if (!cancelled) {
+        if (mountedRef.current) {
           onShared(sent);
           onClose();
         }
       } catch (err) {
-        if (!cancelled) {
+        if (mountedRef.current) {
           setError(
             err instanceof Error
               ? err.message
@@ -151,12 +152,12 @@ export function GroupPublishPnlModal({
           );
         }
       } finally {
-        if (!cancelled) setBusy(false);
+        if (mountedRef.current) {
+          setBusy(false);
+        }
+        onAutoSyncConsumed?.();
       }
     });
-    return () => {
-      cancelled = true;
-    };
   }, [open, autoSyncBroker, conversationId, onAutoSyncConsumed, onClose, onShared, refreshAuth]);
 
   if (!open || typeof document === "undefined") return null;
@@ -309,71 +310,6 @@ export function GroupPublishPnlModal({
             <p className="rounded-xl border border-loss/30 bg-loss-soft px-3 py-2 text-[12px] font-medium text-loss">
               {error}
             </p>
-          )}
-
-          {/* Quick Share Recent Published Day */}
-          {!loadingData && recentRecords.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                Quick Share Recent P&amp;L
-              </p>
-              <div className="space-y-1.5">
-                {recentRecords.map((d) => (
-                  <button
-                    key={d.record_id}
-                    type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError(null);
-                      try {
-                        await shareRecord(d.record_id, d.notes ?? undefined);
-                      } catch (err) {
-                        setError(
-                          err instanceof Error
-                            ? err.message
-                            : "Could not share P&L.",
-                        );
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-surface-alt/60 px-3 py-2 text-left transition-colors hover:border-brand/50 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[12px] font-semibold text-foreground">
-                          {formatDate(d.date)}
-                        </span>
-                        {d.is_verified ? (
-                          <VerifiedBadge size="sm" label="" />
-                        ) : (
-                          <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-[9.5px] font-semibold text-muted">
-                            Self-Reported
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[10.5px] text-muted">
-                        {d.trade_count} trades
-                        {d.notes ? ` · ${d.notes}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span
-                        className={`numeric text-[13px] font-bold ${
-                          d.net_pnl >= 0 ? "text-profit" : "text-loss"
-                        }`}
-                      >
-                        {formatSignedINR(d.net_pnl)}
-                      </span>
-                      <span className="rounded-lg bg-brand px-2 py-1 text-[10.5px] font-semibold text-white">
-                        Share
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
           )}
 
           {/* Mode Tabs: Fetch from Broker vs Manual Entry */}
