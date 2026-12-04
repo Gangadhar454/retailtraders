@@ -383,7 +383,10 @@ class Conversation(Base):
     )
     type: Mapped[str] = mapped_column(String(16), default="dm", index=True)  # dm | group
     name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(280), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_announcement: Mapped[bool] = mapped_column(Boolean, default=False)
+    post_permission: Mapped[str] = mapped_column(String(24), default="everyone")  # everyone | admins | selected
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
@@ -398,6 +401,12 @@ class Conversation(Base):
     )
     user2_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    user1_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    user2_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     last_message_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
@@ -437,6 +446,10 @@ class ConversationMember(Base):
         Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
     )
     role: Mapped[str] = mapped_column(String(16), default="member")  # admin | member
+    can_send: Mapped[bool] = mapped_column(Boolean, default=True)
+    hidden_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_read_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

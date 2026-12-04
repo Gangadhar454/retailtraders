@@ -4,17 +4,22 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession, OptionalUser
-from app.models import Community, CommunityMember, Conversation, ConversationMember
+from app.api.routes.messages import _public as _public_user
+from app.models import Community, CommunityMember, Conversation, ConversationMember, User
 from app.schemas import (
     CommunityCreateRequest,
+    CommunityDetailOut,
     CommunityGroupCreateRequest,
     CommunityGroupOut,
+    CommunityMemberOut,
+    CommunityMemberRoleRequest,
     CommunityOut,
     CommunityUpdateRequest,
+    PublicUser,
 )
 
 router = APIRouter(prefix="/communities", tags=["communities"])
@@ -33,6 +38,8 @@ def _to_out(c: Community, current_user_id: uuid.UUID | None) -> CommunityOut:
             name=g.name or "Group",
             avatar_url=g.avatar_url,
             member_count=len(g.members),
+            is_announcement=bool(g.is_announcement),
+            post_permission=g.post_permission or "everyone",
         )
         for g in c.groups
     ]
@@ -97,12 +104,14 @@ async def create_community(
         )
     )
 
-    # Auto-create Announcements group just like WhatsApp Communities
+    # Auto-create Announcements group just like WhatsApp Communities (admins-only by default)
     ann = Conversation(
         type="group",
         name=f"{name} · Announcements",
         created_by=current_user.user_id,
         community_id=comm.community_id,
+        is_announcement=True,
+        post_permission="admins",
         last_message_at=now,
         created_at=now,
     )
@@ -161,6 +170,7 @@ async def join_community(
                         conversation_id=g.conversation_id,
                         user_id=current_user.user_id,
                         role="member",
+                        can_send=(g.post_permission != "selected"),
                     )
                 )
         await db.commit()
@@ -190,16 +200,24 @@ async def create_community_group(
     )
     if comm is None:
         raise HTTPException(status_code=404, detail="Community not found")
-    if not any(m.user_id == current_user.user_id for m in comm.members):
-        raise HTTPException(status_code=403, detail="Join the community first")
+    is_comm_admin = any(
+        m.user_id == current_user.user_id and m.role == "admin" for m in comm.members
+    )
+    if not is_comm_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Only community admins can create groups in this community",
+        )
 
     now = datetime.now(timezone.utc)
+    post_perm = payload.post_permission
     grp = Conversation(
         type="group",
         name=payload.name.strip(),
         avatar_url=payload.avatar_url.strip() if payload.avatar_url else None,
         created_by=current_user.user_id,
         community_id=comm.community_id,
+        post_permission=post_perm,
         last_message_at=now,
         created_at=now,
     )
@@ -211,7 +229,8 @@ async def create_community_group(
             ConversationMember(
                 conversation_id=grp.conversation_id,
                 user_id=m.user_id,
-                role="admin" if m.user_id == current_user.user_id else "member",
+                role="admin" if (m.user_id == current_user.user_id or m.role == "admin") else "member",
+                can_send=(post_perm != "selected" or m.role == "admin"),
             )
         )
 
@@ -221,6 +240,8 @@ async def create_community_group(
         name=grp.name or payload.name.strip(),
         avatar_url=grp.avatar_url,
         member_count=len(comm.members),
+        is_announcement=False,
+        post_permission=grp.post_permission,
     )
 
 
@@ -258,3 +279,154 @@ async def update_community(
     await db.commit()
     await db.refresh(comm)
     return _to_out(comm, current_user.user_id)
+
+
+@router.get("/{community_id}", response_model=CommunityDetailOut)
+async def get_community_detail(
+    community_id: uuid.UUID,
+    db: DbSession,
+    current_user: OptionalUser = None,
+) -> CommunityDetailOut:
+    """Return full WhatsApp-style Community Info including groups and member list."""
+    comm = await db.scalar(
+        select(Community)
+        .options(
+            selectinload(Community.members)
+            .selectinload(CommunityMember.user)
+            .selectinload(User.linked_brokers),
+            selectinload(Community.groups).selectinload(Conversation.members),
+        )
+        .where(Community.community_id == community_id)
+    )
+    if comm is None:
+        raise HTTPException(status_code=404, detail="Community not found")
+
+    base = _to_out(comm, current_user.user_id if current_user else None)
+    sorted_members = sorted(
+        comm.members,
+        key=lambda m: (0 if m.role == "admin" else 1, m.joined_at),
+    )
+    return CommunityDetailOut(
+        **base.model_dump(),
+        members=[
+            CommunityMemberOut(
+                user=_public_user(m.user),
+                role=m.role,
+                joined_at=m.joined_at,
+            )
+            for m in sorted_members
+        ],
+    )
+
+
+@router.patch("/{community_id}/members/{member_user_id}")
+async def update_community_member_role(
+    community_id: uuid.UUID,
+    member_user_id: uuid.UUID,
+    payload: CommunityMemberRoleRequest,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> dict[str, str]:
+    comm = await db.scalar(
+        select(Community)
+        .options(selectinload(Community.members), selectinload(Community.groups))
+        .where(Community.community_id == community_id)
+    )
+    if comm is None:
+        raise HTTPException(status_code=404, detail="Community not found")
+    if not any(m.user_id == current_user.user_id and m.role == "admin" for m in comm.members):
+        raise HTTPException(status_code=403, detail="Only community admins can manage roles")
+
+    target = next((m for m in comm.members if m.user_id == member_user_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Member not found in community")
+    if payload.role == "member" and target.role == "admin":
+        admin_count = sum(1 for m in comm.members if m.role == "admin")
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Community must have at least one admin")
+
+    target.role = payload.role
+    # Sync role in the announcement channel too
+    for g in comm.groups:
+        if g.is_announcement:
+            gm = await db.scalar(
+                select(ConversationMember).where(
+                    ConversationMember.conversation_id == g.conversation_id,
+                    ConversationMember.user_id == member_user_id,
+                )
+            )
+            if gm is not None:
+                gm.role = payload.role
+    await db.commit()
+    return {"status": "ok", "role": payload.role}
+
+
+@router.delete("/{community_id}/members/{member_user_id}")
+async def remove_community_member(
+    community_id: uuid.UUID,
+    member_user_id: uuid.UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> dict[str, str]:
+    comm = await db.scalar(
+        select(Community)
+        .options(selectinload(Community.members), selectinload(Community.groups))
+        .where(Community.community_id == community_id)
+    )
+    if comm is None:
+        raise HTTPException(status_code=404, detail="Community not found")
+    if not any(m.user_id == current_user.user_id and m.role == "admin" for m in comm.members):
+        raise HTTPException(status_code=403, detail="Only community admins can remove members")
+    if member_user_id == current_user.user_id:
+        raise HTTPException(status_code=400, detail="Use leave endpoint to exit the community")
+
+    target = next((m for m in comm.members if m.user_id == member_user_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    await db.delete(target)
+    group_ids = [g.conversation_id for g in comm.groups]
+    if group_ids:
+        await db.execute(
+            delete(ConversationMember).where(
+                ConversationMember.conversation_id.in_(group_ids),
+                ConversationMember.user_id == member_user_id,
+            )
+        )
+    await db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/{community_id}/leave")
+async def leave_community(
+    community_id: uuid.UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> dict[str, str]:
+    comm = await db.scalar(
+        select(Community)
+        .options(selectinload(Community.members), selectinload(Community.groups))
+        .where(Community.community_id == community_id)
+    )
+    if comm is None:
+        raise HTTPException(status_code=404, detail="Community not found")
+    me = next((m for m in comm.members if m.user_id == current_user.user_id), None)
+    if me is None:
+        raise HTTPException(status_code=400, detail="You are not a member of this community")
+
+    others = [m for m in comm.members if m.user_id != current_user.user_id]
+    if me.role == "admin" and others and not any(m.role == "admin" for m in others):
+        oldest = sorted(others, key=lambda m: m.joined_at)[0]
+        oldest.role = "admin"
+
+    await db.delete(me)
+    group_ids = [g.conversation_id for g in comm.groups]
+    if group_ids:
+        await db.execute(
+            delete(ConversationMember).where(
+                ConversationMember.conversation_id.in_(group_ids),
+                ConversationMember.user_id == current_user.user_id,
+            )
+        )
+    await db.commit()
+    return {"status": "ok"}

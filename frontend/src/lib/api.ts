@@ -1,5 +1,6 @@
 import type {
   BrokerOption,
+  CommunityDetail,
   CommunityGroup,
   CommunityItem,
   ConversationListResponse,
@@ -844,19 +845,61 @@ export const messagesApi = {
       auth: true,
     }),
 
+  deleteMessage: (messageId: string): Promise<{ status: string }> =>
+    apiFetch<{ status: string }>(
+      `/api/v1/messages/${encodeURIComponent(messageId)}`,
+      { method: "DELETE", auth: true },
+    ),
+
   markRead: (conversationId: string): Promise<{ status: string }> =>
     apiFetch<{ status: string }>(
       `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}/read`,
       { method: "POST", auth: true },
     ),
 
+  deleteConversation: (conversationId: string): Promise<{ status: string }> =>
+    apiFetch<{ status: string }>(
+      `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}`,
+      { method: "DELETE", auth: true },
+    ),
+
+  leaveGroup: (conversationId: string): Promise<{ status: string }> =>
+    apiFetch<{ status: string }>(
+      `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}/leave`,
+      { method: "POST", auth: true },
+    ),
+
   updateGroup: (
     conversationId: string,
-    input: { name?: string; avatar_url?: string | null },
+    input: {
+      name?: string;
+      description?: string | null;
+      avatar_url?: string | null;
+      post_permission?: "everyone" | "admins" | "selected";
+    },
   ): Promise<ConversationPreview> =>
     apiFetch<ConversationPreview>(
       `/api/v1/messages/groups/${encodeURIComponent(conversationId)}`,
       { method: "PATCH", body: input, auth: true },
+    ),
+
+  updateGroupMember: (
+    conversationId: string,
+    memberUserId: string,
+    input: { role?: "admin" | "member"; can_send?: boolean },
+  ): Promise<{ status: string; role: string; can_send: boolean }> =>
+    apiFetch(
+      `/api/v1/messages/groups/${encodeURIComponent(conversationId)}/members/${encodeURIComponent(memberUserId)}`,
+      { method: "PATCH", body: input, auth: true },
+    ),
+
+  removeGroupMember: (
+    conversationId: string,
+    memberUserId: string,
+  ): Promise<{ status: string }> =>
+    apiFetch(
+      `/api/v1/messages/groups/${encodeURIComponent(conversationId)}/members/${encodeURIComponent(memberUserId)}`,
+      { method: "DELETE", auth: true },
     ),
 
   addGroupMember: (
@@ -944,6 +987,12 @@ export const communitiesApi = {
       auth: Boolean(getAccessToken()),
     }),
 
+  detail: (communityId: string): Promise<CommunityDetail> =>
+    apiFetch<CommunityDetail>(
+      `/api/v1/communities/${encodeURIComponent(communityId)}`,
+      { auth: Boolean(getAccessToken()) },
+    ),
+
   create: (
     name: string,
     description?: string,
@@ -974,10 +1023,43 @@ export const communitiesApi = {
       { method: "POST", auth: true },
     ),
 
-  createGroup: (communityId: string, name: string): Promise<CommunityGroup> =>
+  leave: (communityId: string): Promise<{ status: string }> =>
+    apiFetch<{ status: string }>(
+      `/api/v1/communities/${encodeURIComponent(communityId)}/leave`,
+      { method: "POST", auth: true },
+    ),
+
+  updateMemberRole: (
+    communityId: string,
+    memberUserId: string,
+    role: "admin" | "member",
+  ): Promise<{ status: string; role: string }> =>
+    apiFetch<{ status: string; role: string }>(
+      `/api/v1/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUserId)}`,
+      { method: "PATCH", body: { role }, auth: true },
+    ),
+
+  removeMember: (
+    communityId: string,
+    memberUserId: string,
+  ): Promise<{ status: string }> =>
+    apiFetch<{ status: string }>(
+      `/api/v1/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUserId)}`,
+      { method: "DELETE", auth: true },
+    ),
+
+  createGroup: (
+    communityId: string,
+    name: string,
+    postPermission: "everyone" | "admins" | "selected" = "everyone",
+  ): Promise<CommunityGroup> =>
     apiFetch<CommunityGroup>(
       `/api/v1/communities/${encodeURIComponent(communityId)}/groups`,
-      { method: "POST", body: { name }, auth: true },
+      {
+        method: "POST",
+        body: { name, post_permission: postPermission },
+        auth: true,
+      },
     ),
 };
 

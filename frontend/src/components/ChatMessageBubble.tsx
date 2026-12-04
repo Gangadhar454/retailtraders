@@ -118,6 +118,8 @@ export function ChatMessageBubble({
   replyToMessage = null,
   onReply,
   onEdit,
+  onDelete,
+  canDelete = false,
   onRetry,
   showReadReceipt = false,
 }: {
@@ -128,6 +130,8 @@ export function ChatMessageBubble({
   replyToMessage?: DirectMessage | null;
   onReply?: (m: DirectMessage) => void;
   onEdit?: (m: DirectMessage) => void;
+  onDelete?: (m: DirectMessage) => void;
+  canDelete?: boolean;
   onRetry?: (m: DirectMessage) => void;
   showReadReceipt?: boolean;
 }) {
@@ -289,7 +293,7 @@ export function ChatMessageBubble({
               ↩
             </button>
           )}
-          {mine && onEdit && (
+          {mine && onEdit && !message.client_status && (
             <button
               type="button"
               onClick={() => onEdit(message)}
@@ -297,6 +301,16 @@ export function ChatMessageBubble({
               className="rounded-full border border-line bg-surface px-1.5 py-0.5 text-[11px] text-muted shadow-2xs hover:border-brand/50 hover:text-foreground cursor-pointer"
             >
               ✎
+            </button>
+          )}
+          {canDelete && onDelete && !message.client_status && (
+            <button
+              type="button"
+              onClick={() => onDelete(message)}
+              title="Delete message"
+              className="rounded-full border border-line bg-surface px-1.5 py-0.5 text-[11px] text-muted shadow-2xs hover:border-loss/50 hover:text-loss cursor-pointer"
+            >
+              🗑
             </button>
           )}
         </div>

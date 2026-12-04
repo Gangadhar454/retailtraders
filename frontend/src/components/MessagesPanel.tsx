@@ -24,6 +24,7 @@ import {
   isSameDay,
 } from "@/components/ChatMessageBubble";
 import { GroupCreateModal } from "@/components/GroupCreateModal";
+import { GroupInfoModal } from "@/components/GroupInfoModal";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi, messagesApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
@@ -94,7 +95,16 @@ export function MessagesPanel({
 
   const [threadType, setThreadType] = useState<"dm" | "group">("dm");
   const [threadTitle, setThreadTitle] = useState<string | null>(null);
+  const [threadDescription, setThreadDescription] = useState<string | null>(null);
   const [threadAvatar, setThreadAvatar] = useState<string | null>(null);
+  const [isAnnouncement, setIsAnnouncement] = useState(false);
+  const [postPermission, setPostPermission] = useState<
+    "everyone" | "admins" | "selected"
+  >("everyone");
+  const [canUserSend, setCanUserSend] = useState(true);
+  const [isGroupAdmin, setIsGroupAdmin] = useState(false);
+  const [threadCreatedAt, setThreadCreatedAt] = useState<string | null>(null);
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [threadPeer, setThreadPeer] = useState<PublicUser | null>(null);
   const [threadMembers, setThreadMembers] = useState<GroupMember[]>([]);
   const [threadOnline, setThreadOnline] = useState(false);
@@ -179,7 +189,13 @@ export function MessagesPanel({
       setLoadedThreadKey(key);
       setThreadType(res.type === "group" ? "group" : "dm");
       setThreadTitle(res.name ?? res.peer?.display_name ?? null);
+      setThreadDescription(res.description ?? null);
       setThreadAvatar(res.avatar_url ?? res.peer?.avatar_url ?? null);
+      setIsAnnouncement(Boolean(res.is_announcement));
+      setPostPermission(res.post_permission ?? "everyone");
+      setCanUserSend(res.can_current_user_send ?? true);
+      setIsGroupAdmin(Boolean(res.is_current_user_admin));
+      setThreadCreatedAt(res.created_at ?? null);
       setThreadPeer(res.peer ?? null);
       setThreadMembers(res.members ?? []);
       setThreadOnline(Boolean(res.is_online));
@@ -257,6 +273,22 @@ export function MessagesPanel({
         );
         void loadConversations();
       } else if (
+        data.type === "message_deleted" &&
+        activeConvId &&
+        data.conversation_id === activeConvId &&
+        typeof data.message_id === "string"
+      ) {
+        setMessages((prev) =>
+          prev.filter((m) => m.message_id !== data.message_id),
+        );
+        void loadConversations();
+      } else if (
+        data.type === "group_updated" &&
+        activeConvId &&
+        data.conversation_id === activeConvId
+      ) {
+        void loadThread();
+      } else if (
         data.type === "messages_read" &&
         activeConvId &&
         data.conversation_id === activeConvId &&
@@ -269,7 +301,7 @@ export function MessagesPanel({
         );
       }
     },
-    [activeConvId, user?.user_id, loadConversations],
+    [activeConvId, user?.user_id, loadConversations, loadThread],
   );
 
   const retryFailedOutbox = useCallback(async () => {
@@ -728,18 +760,24 @@ export function MessagesPanel({
             <div className="relative shrink-0">
               {threadType === "group" ? (
                 <>
-                  <input
-                    ref={groupAvatarInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleGroupAvatarChange}
-                    className="hidden"
-                  />
+                  {isGroupAdmin && (
+                    <input
+                      ref={groupAvatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleGroupAvatarChange}
+                      className="hidden"
+                    />
+                  )}
                   <button
                     type="button"
                     disabled={uploadingGroupAvatar}
-                    onClick={() => groupAvatarInputRef.current?.click()}
-                    title="Change group photo"
+                    onClick={() =>
+                      isGroupAdmin
+                        ? groupAvatarInputRef.current?.click()
+                        : setGroupInfoOpen(true)
+                    }
+                    title={isGroupAdmin ? "Change group photo" : "Group info"}
                     className="group/avatar relative block cursor-pointer"
                   >
                     {threadAvatar ? (
@@ -756,9 +794,11 @@ export function MessagesPanel({
                         </svg>
                       </span>
                     )}
-                    <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-[10px] text-white opacity-0 transition-opacity group-hover/avatar:opacity-100">
-                      📷
-                    </span>
+                    {isGroupAdmin && (
+                      <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-[10px] text-white opacity-0 transition-opacity group-hover/avatar:opacity-100">
+                        📷
+                      </span>
+                    )}
                   </button>
                 </>
               ) : threadAvatar || threadPeer?.avatar_url ? (
@@ -791,12 +831,16 @@ export function MessagesPanel({
               )}
             </div>
 
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1">
                 {threadType === "group" ? (
-                  <span className="truncate text-[13px] font-bold text-white">
+                  <button
+                    type="button"
+                    onClick={() => setGroupInfoOpen(true)}
+                    className="truncate text-left text-[13px] font-bold text-white hover:underline cursor-pointer"
+                  >
                     {threadTitle || "Group Chat"}
-                  </span>
+                  </button>
                 ) : (
                   <Link
                     href={`/u/${threadPeer?.username || selectedUsername}`}
@@ -811,7 +855,7 @@ export function MessagesPanel({
               </div>
               <p className="truncate text-[10.5px] text-blue-200/85">
                 {threadType === "group"
-                  ? `${threadMembers.length} members${
+                  ? `${isAnnouncement ? "📢 Announcements · " : ""}${threadMembers.length} members${
                       onlineMembersCount > 0
                         ? ` · ${onlineMembersCount} online`
                         : ""
@@ -822,15 +866,50 @@ export function MessagesPanel({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            title={expanded ? "Shrink chat" : "Enlarge chat"}
-            aria-label={expanded ? "Shrink chat" : "Enlarge chat"}
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
-          >
-            {expandIcon}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {threadType === "group" && activeConvId && (
+              <button
+                type="button"
+                onClick={() => setGroupInfoOpen(true)}
+                title="Group Info & Settings"
+                aria-label="Group Info"
+                className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[12px] font-bold text-white hover:bg-white/20 transition-colors cursor-pointer"
+              >
+                ⓘ
+              </button>
+            )}
+            {threadType === "dm" && activeConvId && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (
+                    !window.confirm(
+                      `Remove chat with ${threadPeer?.display_name || selectedUsername} from your chat list?`,
+                    )
+                  ) {
+                    return;
+                  }
+                  await messagesApi.deleteConversation(activeConvId);
+                  backToList();
+                  void loadConversations();
+                }}
+                title="Delete chat from list"
+                aria-label="Delete chat"
+                className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[12px] text-white hover:bg-rose-500/80 transition-colors cursor-pointer"
+              >
+                🗑
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              title={expanded ? "Shrink chat" : "Enlarge chat"}
+              aria-label={expanded ? "Shrink chat" : "Enlarge chat"}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
+            >
+              {expandIcon}
+            </button>
+          </div>
         </div>
       ) : (
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
@@ -999,6 +1078,21 @@ export function MessagesPanel({
                         setEditingMessage(msg);
                         setDraft(msg.body || "");
                       }}
+                      canDelete={
+                        m.sender_id === user?.user_id ||
+                        (threadType === "group" && isGroupAdmin)
+                      }
+                      onDelete={async (msg) => {
+                        try {
+                          await messagesApi.deleteMessage(msg.message_id);
+                          setMessages((prev) =>
+                            prev.filter((x) => x.message_id !== msg.message_id),
+                          );
+                          void loadConversations();
+                        } catch {
+                          setMediaError("Could not delete message.");
+                        }
+                      }}
                       onRetry={(msg) => void retryMessage(msg)}
                       showReadReceipt={threadType === "dm"}
                     />
@@ -1027,10 +1121,17 @@ export function MessagesPanel({
             <ReplyBanner replyTo={replyTo} onCancel={() => setReplyTo(null)} />
           )}
 
-          <form
-            onSubmit={handleSend}
-            className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
-          >
+          {threadType === "group" && !canUserSend ? (
+            <div className="border-t border-line bg-surface-alt/70 px-4 py-3 text-center text-[12px] font-medium text-muted">
+              {postPermission === "admins"
+                ? "📢 Only admins can send messages in this channel."
+                : "🔒 Only selected members and admins can send messages in this group."}
+            </div>
+          ) : (
+            <form
+              onSubmit={handleSend}
+              className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
+            >
             <input
               ref={fileInputRef}
               type="file"
@@ -1088,6 +1189,7 @@ export function MessagesPanel({
               </svg>
             </button>
           </form>
+          )}
         </div>
       ) : (
         /* Conversation List */
@@ -1129,11 +1231,14 @@ export function MessagesPanel({
                   ? c.name || "Group Chat"
                   : c.peer?.display_name || "Trader";
                 return (
-                  <button
+                  <div
                     key={c.conversation_id}
+                    className="group/row flex items-center gap-1 pr-2 transition-colors hover:bg-surface-alt"
+                  >
+                  <button
                     type="button"
                     onClick={() => openConversation(c)}
-                    className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-alt cursor-pointer"
+                    className="flex min-w-0 flex-1 items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer"
                   >
                     <div className="relative shrink-0">
                       {isGroup ? (
@@ -1229,6 +1334,33 @@ export function MessagesPanel({
                       </div>
                     </div>
                   </button>
+                  <button
+                    type="button"
+                    title="Delete chat from list"
+                    aria-label={`Delete ${title} from chat list`}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      if (
+                        !window.confirm(
+                          `Remove "${title}" from your chat list?`,
+                        )
+                      ) {
+                        return;
+                      }
+                      try {
+                        await messagesApi.deleteConversation(c.conversation_id);
+                        setConversations((prev) =>
+                          prev.filter((x) => x.conversation_id !== c.conversation_id),
+                        );
+                      } catch {
+                        // Ignore
+                      }
+                    }}
+                    className="shrink-0 rounded-lg p-1.5 text-[11px] text-muted opacity-70 transition-opacity hover:bg-loss-soft hover:text-loss sm:opacity-0 sm:group-hover/row:opacity-100 cursor-pointer"
+                  >
+                    🗑
+                  </button>
+                  </div>
                 );
               })
             )}
@@ -1288,6 +1420,31 @@ export function MessagesPanel({
         onCancel={() => setGroupCropFile(null)}
         onConfirm={confirmGroupAvatarCrop}
       />
+      {threadType === "group" && activeConvId && user && (
+        <GroupInfoModal
+          open={groupInfoOpen}
+          onClose={() => setGroupInfoOpen(false)}
+          conversationId={activeConvId}
+          name={threadTitle || "Group Chat"}
+          description={threadDescription}
+          avatarUrl={threadAvatar}
+          isAnnouncement={isAnnouncement}
+          postPermission={postPermission}
+          isAdmin={isGroupAdmin}
+          currentUserId={user.user_id}
+          createdAt={threadCreatedAt}
+          members={threadMembers}
+          onPickAvatar={() => groupAvatarInputRef.current?.click()}
+          onRefresh={() => {
+            void loadThread();
+            void loadConversations();
+          }}
+          onLeaveOrDelete={() => {
+            backToList();
+            void loadConversations();
+          }}
+        />
+      )}
     </section>
   );
 

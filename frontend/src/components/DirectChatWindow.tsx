@@ -169,6 +169,14 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           prev.map((m) => (m.message_id === edited.message_id ? edited : m)),
         );
       } else if (
+        data.type === "message_deleted" &&
+        data.conversation_id === conversationId &&
+        typeof data.message_id === "string"
+      ) {
+        setMessages((prev) =>
+          prev.filter((m) => m.message_id !== data.message_id),
+        );
+      } else if (
         data.type === "messages_read" &&
         data.conversation_id === conversationId &&
         data.reader_id !== user?.user_id
@@ -658,6 +666,17 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
                         clearStagedMedia();
                         setEditingMessage(msg);
                         setDraft(msg.body || "");
+                      }}
+                      canDelete={m.sender_id === user?.user_id}
+                      onDelete={async (msg) => {
+                        try {
+                          await messagesApi.deleteMessage(msg.message_id);
+                          setMessages((prev) =>
+                            prev.filter((x) => x.message_id !== msg.message_id),
+                          );
+                        } catch {
+                          setError("Could not delete message.");
+                        }
                       }}
                       onRetry={(msg) => void retryMessage(msg)}
                       showReadReceipt={true}

@@ -316,15 +316,20 @@ export interface DirectMessage {
 export interface GroupMember {
   user: PublicUser;
   role: string;
+  can_send?: boolean;
   is_online: boolean;
   last_seen_at?: string | null;
+  joined_at?: string | null;
 }
 
 export interface ConversationPreview {
   conversation_id: string;
   type?: "dm" | "group";
   name?: string | null;
+  description?: string | null;
   avatar_url?: string | null;
+  is_announcement?: boolean;
+  post_permission?: "everyone" | "admins" | "selected";
   member_count?: number;
   peer?: PublicUser | null;
   last_message: string | null;
@@ -344,7 +349,14 @@ export interface ConversationThreadResponse {
   conversation_id: string;
   type?: "dm" | "group";
   name?: string | null;
+  description?: string | null;
   avatar_url?: string | null;
+  is_announcement?: boolean;
+  post_permission?: "everyone" | "admins" | "selected";
+  can_current_user_send?: boolean;
+  is_current_user_admin?: boolean;
+  community_id?: string | null;
+  created_at?: string | null;
   peer?: PublicUser | null;
   members?: GroupMember[];
   is_online?: boolean;
@@ -365,6 +377,14 @@ export interface CommunityGroup {
   name: string;
   avatar_url?: string | null;
   member_count: number;
+  is_announcement?: boolean;
+  post_permission?: "everyone" | "admins" | "selected";
+}
+
+export interface CommunityMember {
+  user: PublicUser;
+  role: string;
+  joined_at: string;
 }
 
 export interface CommunityItem {
@@ -377,6 +397,10 @@ export interface CommunityItem {
   is_admin: boolean;
   groups: CommunityGroup[];
   created_at: string;
+}
+
+export interface CommunityDetail extends CommunityItem {
+  members: CommunityMember[];
 }
 
 export interface PostComment {

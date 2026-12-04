@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 
 import { useAuth } from "@/components/AuthProvider";
 import { AvatarCropModal } from "@/components/AvatarCropModal";
+import { CommunityInfoModal } from "@/components/CommunityInfoModal";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -14,7 +15,7 @@ import { formatINR, initials, pnlTone } from "@/lib/format";
 import type { CommunityItem, LeaderboardEntry, PublicUser } from "@/lib/types";
 
 function CommunityContent() {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const searchParams = useSearchParams();
   const initialChat = searchParams.get("chat");
 
@@ -46,6 +47,8 @@ function CommunityContent() {
   const [creatingCommunity, setCreatingCommunity] = useState(false);
   const [addingGroupFor, setAddingGroupFor] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupPerm, setNewGroupPerm] = useState<"everyone" | "admins" | "selected">("everyone");
+  const [infoCommunityId, setInfoCommunityId] = useState<string | null>(null);
   const [communityError, setCommunityError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -176,7 +179,11 @@ function CommunityContent() {
     if (!name) return;
     setCommunityError(null);
     try {
-      const grp = await communitiesApi.createGroup(communityId, name);
+      const grp = await communitiesApi.createGroup(
+        communityId,
+        name,
+        newGroupPerm,
+      );
       setCommunities((prev) =>
         prev.map((c) =>
           c.community_id === communityId
@@ -185,6 +192,7 @@ function CommunityContent() {
         ),
       );
       setNewGroupName("");
+      setNewGroupPerm("everyone");
       setAddingGroupFor(null);
       setSelectedChat(null);
       setSelectedConvId(grp.conversation_id);
@@ -369,9 +377,13 @@ function CommunityContent() {
                           </span>
                         )}
                         <div className="min-w-0">
-                          <h3 className="truncate text-[14px] font-bold text-foreground">
+                          <button
+                            type="button"
+                            onClick={() => setInfoCommunityId(c.community_id)}
+                            className="truncate text-left text-[14px] font-bold text-foreground hover:text-brand cursor-pointer"
+                          >
                             {c.name}
-                          </h3>
+                          </button>
                           <p className="truncate text-[12px] text-muted">
                             {c.member_count} {c.member_count === 1 ? "member" : "members"}
                             {c.description ? ` · ${c.description}` : ""}
@@ -379,8 +391,17 @@ function CommunityContent() {
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
-                        {c.is_member ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setInfoCommunityId(c.community_id)}
+                          title="Community Info"
+                          aria-label="Community Info"
+                          className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] font-semibold text-ink-soft hover:border-brand/40 hover:text-brand cursor-pointer"
+                        >
+                          ⓘ Info
+                        </button>
+                        {c.is_admin ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -390,12 +411,13 @@ function CommunityContent() {
                                   : c.community_id,
                               );
                               setNewGroupName("");
+                              setNewGroupPerm("everyone");
                             }}
                             className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] font-semibold text-ink-soft hover:border-brand/40 hover:text-brand cursor-pointer"
                           >
                             + Group
                           </button>
-                        ) : (
+                        ) : !c.is_member ? (
                           <button
                             type="button"
                             onClick={() => void handleJoinCommunity(c.community_id)}
@@ -403,14 +425,14 @@ function CommunityContent() {
                           >
                             Join
                           </button>
-                        )}
+                        ) : null}
                       </div>
                     </div>
 
                     {addingGroupFor === c.community_id && (
                       <form
                         onSubmit={(e) => void handleAddGroup(e, c.community_id)}
-                        className="flex items-center gap-2 border-b border-line bg-surface-alt/60 px-4 py-2.5"
+                        className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-alt/60 px-4 py-2.5"
                       >
                         <input
                           type="text"
@@ -419,8 +441,24 @@ function CommunityContent() {
                           placeholder="New group name (e.g. Nifty Scalping)..."
                           maxLength={80}
                           autoFocus
-                          className="flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] text-foreground focus:border-brand focus:outline-none"
+                          className="min-w-[160px] flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] text-foreground focus:border-brand focus:outline-none"
                         />
+                        {c.is_admin && (
+                          <select
+                            value={newGroupPerm}
+                            onChange={(e) =>
+                              setNewGroupPerm(
+                                e.target.value as "everyone" | "admins" | "selected",
+                              )
+                            }
+                            aria-label="Who can send messages"
+                            className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11.5px] font-medium text-foreground focus:border-brand focus:outline-none"
+                          >
+                            <option value="everyone">Everyone can post</option>
+                            <option value="admins">Only admins</option>
+                            <option value="selected">Selected members</option>
+                          </select>
+                        )}
                         <button
                           type="submit"
                           disabled={!newGroupName.trim()}
@@ -451,13 +489,25 @@ function CommunityContent() {
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface-sunken text-[12px]">
-                              {idx === 0 && g.name === "Announcements" ? "📢" : "💬"}
+                              {g.is_announcement || (idx === 0 && g.name.includes("Announcements"))
+                                ? "📢"
+                                : "💬"}
                             </span>
                             <span className="truncate text-[13px] font-semibold text-foreground">
                               {g.name}
                             </span>
+                            {g.post_permission === "admins" && (
+                              <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                Admins only
+                              </span>
+                            )}
+                            {g.post_permission === "selected" && (
+                              <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">
+                                Selected
+                              </span>
+                            )}
                           </div>
-                          <span className="text-[11px] font-medium text-brand">
+                          <span className="shrink-0 text-[11px] font-medium text-brand">
                             Open &rarr;
                           </span>
                         </button>
@@ -726,6 +776,19 @@ function CommunityContent() {
         title="Adjust Community Photo"
         onCancel={() => setCommCropTarget(null)}
         onConfirm={confirmCommunityAvatarCrop}
+      />
+
+      <CommunityInfoModal
+        communityId={infoCommunityId}
+        currentUserId={user?.user_id}
+        onClose={() => setInfoCommunityId(null)}
+        onSelectGroup={(convId) => {
+          setSelectedChat(null);
+          setSelectedConvId(convId);
+        }}
+        onCommunityChanged={() => {
+          void communitiesApi.list().then(setCommunities).catch(() => {});
+        }}
       />
     </div>
   );

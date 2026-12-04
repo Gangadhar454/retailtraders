@@ -598,8 +598,10 @@ class DirectMessageCreate(BaseModel):
 class GroupMemberOut(BaseModel):
     user: PublicUser
     role: str = "member"
+    can_send: bool = True
     is_online: bool = False
     last_seen_at: UtcDateTime | None = None
+    joined_at: UtcDateTime | None = None
 
 
 class GroupCreateRequest(BaseModel):
@@ -610,7 +612,14 @@ class GroupCreateRequest(BaseModel):
 
 class GroupUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=80)
+    description: str | None = Field(default=None, max_length=280)
     avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
+    post_permission: Literal["everyone", "admins", "selected"] | None = None
+
+
+class GroupMemberUpdateRequest(BaseModel):
+    role: Literal["admin", "member"] | None = None
+    can_send: bool | None = None
 
 
 class GroupAddMemberRequest(BaseModel):
@@ -621,7 +630,10 @@ class ConversationPreviewOut(BaseModel):
     conversation_id: uuid.UUID
     type: str = "dm"
     name: str | None = None
+    description: str | None = None
     avatar_url: str | None = None
+    is_announcement: bool = False
+    post_permission: str = "everyone"
     member_count: int = 2
     peer: PublicUser | None = None
     last_message: str | None = None
@@ -641,7 +653,14 @@ class ConversationThreadResponse(BaseModel):
     conversation_id: uuid.UUID
     type: str = "dm"
     name: str | None = None
+    description: str | None = None
     avatar_url: str | None = None
+    is_announcement: bool = False
+    post_permission: str = "everyone"
+    can_current_user_send: bool = True
+    is_current_user_admin: bool = False
+    community_id: uuid.UUID | None = None
+    created_at: UtcDateTime | None = None
     peer: PublicUser | None = None
     members: list[GroupMemberOut] = Field(default_factory=list)
     is_online: bool = False
@@ -696,6 +715,14 @@ class CommunityGroupOut(BaseModel):
     name: str
     avatar_url: str | None = None
     member_count: int = 1
+    is_announcement: bool = False
+    post_permission: str = "everyone"
+
+
+class CommunityMemberOut(BaseModel):
+    user: PublicUser
+    role: str = "member"
+    joined_at: UtcDateTime
 
 
 class CommunityOut(BaseModel):
@@ -708,6 +735,10 @@ class CommunityOut(BaseModel):
     is_admin: bool = False
     groups: list[CommunityGroupOut] = Field(default_factory=list)
     created_at: UtcDateTime
+
+
+class CommunityDetailOut(CommunityOut):
+    members: list[CommunityMemberOut] = Field(default_factory=list)
 
 
 class CommunityCreateRequest(BaseModel):
@@ -725,4 +756,9 @@ class CommunityUpdateRequest(BaseModel):
 class CommunityGroupCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     avatar_url: SafeAvatarUrl = Field(default=None, max_length=1024)
+    post_permission: Literal["everyone", "admins", "selected"] = "everyone"
+
+
+class CommunityMemberRoleRequest(BaseModel):
+    role: Literal["admin", "member"]
 
