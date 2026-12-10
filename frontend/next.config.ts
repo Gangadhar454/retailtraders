@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
    * request-time values such as the current pathname and footer year.
    */
   cacheComponents: false,
+  experimental: {
+    agentUpgrade: "security",
+  },
   turbopack: {
     rules: {
       "*.css": {
