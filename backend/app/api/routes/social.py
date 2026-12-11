@@ -256,7 +256,7 @@ class DeviceTokenIn(BaseModel):
     platform: str = Field(default="android", max_length=16)
 
 
-@router.post("/device-tokens")
+@router.post("/social/device-tokens")
 async def register_device_token(
     payload: DeviceTokenIn,
     db: DbSession,
@@ -281,7 +281,7 @@ async def register_device_token(
     return {"ok": True}
 
 
-@router.delete("/device-tokens")
+@router.delete("/social/device-tokens")
 async def unregister_device_token(
     db: DbSession,
     current_user: CurrentUser,
