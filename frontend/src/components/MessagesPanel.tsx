@@ -84,7 +84,7 @@ export function MessagesPanel({
   fullScreenMobile = false,
   onThreadChange,
 }: MessagesPanelProps) {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
   const [conversations, setConversations] = useState<ConversationPreview[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -127,6 +127,7 @@ export function MessagesPanel({
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
+  const [threadError, setThreadError] = useState(false);
   const skipNextAutoScrollRef = useRef(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -172,19 +173,18 @@ export function MessagesPanel({
   }, [isAuthenticated]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
-    let cancelled = false;
-    (async () => {
-      if (!cancelled) await loadConversations();
-    })();
+    if (authLoading || !isAuthenticated) return;
+    const t = setTimeout(() => {
+      void loadConversations();
+    }, 0);
     const interval = setInterval(() => {
       if (!document.hidden) void loadConversations();
     }, 30_000);
     return () => {
-      cancelled = true;
+      clearTimeout(t);
       clearInterval(interval);
     };
-  }, [isAuthenticated, loadConversations]);
+  }, [authLoading, isAuthenticated, loadConversations]);
 
   const activeThreadKey = effectiveConvId || selectedUsername || null;
 
@@ -216,12 +216,17 @@ export function MessagesPanel({
 
   const loadThread = useCallback(async () => {
     const key = effectiveConvId || selectedUsername || null;
-    if (!isAuthenticated || !key) return;
+    if (authLoading || !isAuthenticated || !key) return;
+    setThreadError(false);
     try {
       const res = effectiveConvId
         ? await messagesApi.conversationThread(effectiveConvId, 40)
         : await messagesApi.threadWith(selectedUsername!, 40);
       setActiveConvId(res.conversation_id);
+      if (typeof window !== "undefined") {
+        (window as unknown as { NetPnLAndroid?: { clearChatNotification?: (id: string) => void } })
+          .NetPnLAndroid?.clearChatNotification?.(res.conversation_id);
+      }
       setLoadedThreadKey(key);
       setThreadType(res.type === "group" ? "group" : "dm");
       setThreadTitle(res.name ?? res.peer?.display_name ?? null);
@@ -241,33 +246,40 @@ export function MessagesPanel({
         setMessages(res.messages);
         setHasMore(Boolean(res.has_more));
         isInitialThreadLoadRef.current = false;
+        requestAnimationFrame(() => {
+          if (messagesListRef.current) {
+            messagesListRef.current.scrollTop = messagesListRef.current.scrollHeight;
+          }
+        });
       } else {
         setMessages((prev) => mergeLatestMessages(prev, res.messages));
       }
       void loadConversations();
     } catch {
-      // Ignore if offline
+      setLoadedThreadKey(key);
+      if (isInitialThreadLoadRef.current) {
+        setThreadError(true);
+      }
     } finally {
       setThreadLoading(false);
     }
-  }, [isAuthenticated, effectiveConvId, selectedUsername, loadConversations]);
+  }, [authLoading, isAuthenticated, effectiveConvId, selectedUsername, loadConversations]);
 
   // Load selected thread (by conversationId OR username)
   useEffect(() => {
-    if (!isAuthenticated || !activeThreadKey) return;
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (!cancelled) void loadThread();
-    });
+    if (authLoading || !isAuthenticated || !activeThreadKey) return;
+    const t = setTimeout(() => {
+      void loadThread();
+    }, 0);
     const interval = setInterval(() => {
       if (!document.hidden) void loadThread();
     }, 25_000);
 
     return () => {
-      cancelled = true;
+      clearTimeout(t);
       clearInterval(interval);
     };
-  }, [isAuthenticated, activeThreadKey, loadThread]);
+  }, [authLoading, isAuthenticated, activeThreadKey, loadThread]);
 
   const sendEventRef = useRef<(payload: Record<string, unknown>) => boolean>(
     () => false,
@@ -1123,6 +1135,23 @@ export function MessagesPanel({
               <p className="py-8 text-center text-[12px] text-muted">
                 Loading messages...
               </p>
+            ) : threadError && messages.length === 0 ? (
+              <div className="py-8 text-center px-3 space-y-2">
+                <p className="text-[12.5px] text-ink-soft">
+                  Could not load messages.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    isInitialThreadLoadRef.current = true;
+                    setThreadLoading(true);
+                    void loadThread();
+                  }}
+                  className="rounded-xl bg-brand px-4 py-1.5 text-[12px] font-semibold text-white cursor-pointer"
+                >
+                  Tap to retry
+                </button>
+              </div>
             ) : messages.length === 0 ? (
               <div className="py-8 text-center px-3">
                 <p className="text-[13px] font-semibold text-foreground">

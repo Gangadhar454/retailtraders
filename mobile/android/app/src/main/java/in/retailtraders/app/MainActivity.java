@@ -35,11 +35,36 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 import com.google.firebase.messaging.FirebaseMessaging;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+
 public class MainActivity extends BridgeActivity {
 
     public static final String CHAT_CHANNEL_ID = "netpnl_chat_messages";
     public static final String SOCIAL_CHANNEL_ID = "netpnl_social_alerts";
     private static final int REQ_POST_NOTIFICATIONS = 1001;
+
+    private static final class StackedMsg {
+        final String sender;
+        final String text;
+        final long timestamp;
+
+        StackedMsg(String sender, String text, long timestamp) {
+            this.sender = sender;
+            this.text = text;
+            this.timestamp = timestamp;
+        }
+    }
+
+    private static final ConcurrentHashMap<String, List<StackedMsg>> CHAT_NOTIF_STACK =
+            new ConcurrentHashMap<>();
+
+    public static void clearConversationMessages(String conversationId) {
+        if (conversationId != null && !conversationId.isEmpty()) {
+            CHAT_NOTIF_STACK.remove(conversationId);
+        }
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -206,6 +231,17 @@ public class MainActivity extends BridgeActivity {
             runOnUiThread(() -> postSocialNotification(
                     MainActivity.this, notifKey, title, body));
         }
+
+        @JavascriptInterface
+        public void clearChatNotification(String conversationId) {
+            clearConversationMessages(conversationId);
+            if (conversationId != null && !conversationId.isEmpty()) {
+                int notifId = Math.abs(conversationId.hashCode());
+                if (notifId == 0) notifId = 101;
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(notifId);
+            }
+        }
     }
 
     private static boolean hasNotificationPermission(Context context) {
@@ -242,10 +278,20 @@ public class MainActivity extends BridgeActivity {
         int notifId = Math.abs(safeConvId.hashCode());
         if (notifId == 0) notifId = 101;
 
-        Person sender = new Person.Builder().setName(safeSender).build();
         Person me = new Person.Builder().setName("You").build();
-        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me)
-                .addMessage(safeBody, System.currentTimeMillis(), sender);
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me);
+
+        List<StackedMsg> list = CHAT_NOTIF_STACK.computeIfAbsent(safeConvId, k -> new ArrayList<>());
+        synchronized (list) {
+            list.add(new StackedMsg(safeSender, safeBody, System.currentTimeMillis()));
+            if (list.size() > 6) {
+                list.remove(0);
+            }
+            for (StackedMsg item : list) {
+                Person p = new Person.Builder().setName(item.sender).build();
+                style.addMessage(item.text, item.timestamp, p);
+            }
+        }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHAT_CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)

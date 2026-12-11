@@ -141,7 +141,59 @@ export function ChatMessageBubble({
   currentUsername?: string | null;
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const type = message.message_type || "text";
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleTouchStart = () => {
+    clearLongPress();
+    longPressTimerRef.current = setTimeout(() => {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try {
+          navigator.vibrate(14);
+        } catch {
+          // Ignore
+        }
+      }
+      setMenuOpen(true);
+    }, 380);
+  };
+
+  const hasActions = Boolean(
+    onReply ||
+      message.body?.trim() ||
+      (mine && onEdit && !message.client_status) ||
+      (canDelete && onDelete && !message.client_status),
+  );
   const replyPreviewText = replyToMessage
     ? replyToMessage.body?.trim() ||
       (replyToMessage.message_type === "image"
@@ -207,14 +259,47 @@ export function ChatMessageBubble({
         compactTop ? "-mt-1.5" : ""
       }`}
     >
-      <div className={`flex max-w-[85%] items-center gap-1.5 ${mine ? "flex-row-reverse" : "flex-row"}`}>
+      <div
+        ref={menuRef}
+        className={`relative flex max-w-[85%] items-center gap-1.5 ${mine ? "flex-row-reverse" : "flex-row"}`}
+      >
         <div
-          className={`relative overflow-hidden rounded-2xl shadow-2xs ${
+          onContextMenu={(e) => {
+            if (!hasActions) return;
+            e.preventDefault();
+            setMenuOpen(true);
+          }}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={clearLongPress}
+          onTouchMove={clearLongPress}
+          onTouchCancel={clearLongPress}
+          className={`relative overflow-hidden rounded-2xl shadow-2xs transition-transform ${
+            menuOpen ? "scale-[0.98] ring-2 ring-brand/40" : ""
+          } ${
             mine
               ? "rounded-br-sm bg-brand text-white"
               : "rounded-bl-sm border border-line bg-surface text-foreground"
           }`}
         >
+          {hasActions && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuOpen((prev) => !prev);
+              }}
+              aria-label="Message options"
+              className={`absolute right-1.5 top-1 z-10 grid h-5 w-5 place-items-center rounded-full text-[11px] transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 cursor-pointer ${
+                mine
+                  ? "bg-black/20 text-white/90 hover:bg-black/35"
+                  : "bg-surface-alt/90 text-ink-soft hover:bg-surface-alt"
+              }`}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-3 w-3">
+                <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
           {showSender && !mine && message.sender_name && (
             <p className="px-3.5 pt-2 text-[10.5px] font-bold text-brand">
               {message.sender_name}
@@ -384,38 +469,73 @@ export function ChatMessageBubble({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 opacity-75 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
-          {onReply && (
-            <button
-              type="button"
-              onClick={() => onReply(message)}
-              title="Reply to message"
-              className="rounded-full border border-line bg-surface px-1.5 py-0.5 text-[11px] text-muted shadow-2xs hover:border-brand/50 hover:text-foreground cursor-pointer"
-            >
-              ↩
-            </button>
-          )}
-          {mine && onEdit && !message.client_status && (
-            <button
-              type="button"
-              onClick={() => onEdit(message)}
-              title="Edit message"
-              className="rounded-full border border-line bg-surface px-1.5 py-0.5 text-[11px] text-muted shadow-2xs hover:border-brand/50 hover:text-foreground cursor-pointer"
-            >
-              ✎
-            </button>
-          )}
-          {canDelete && onDelete && !message.client_status && (
-            <button
-              type="button"
-              onClick={() => onDelete(message)}
-              title="Delete message"
-              className="rounded-full border border-line bg-surface px-1.5 py-0.5 text-[11px] text-muted shadow-2xs hover:border-loss/50 hover:text-loss cursor-pointer"
-            >
-              🗑
-            </button>
-          )}
-        </div>
+        {/* WhatsApp-style Context Menu (hover chevron, right-click, or mobile long-press) */}
+        {menuOpen && hasActions && (
+          <div
+            className={`absolute top-full z-40 mt-1 w-40 overflow-hidden rounded-2xl border border-line bg-surface py-1 text-[13px] text-foreground shadow-xl ${
+              mine ? "right-0" : "left-0"
+            }`}
+          >
+            {onReply && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onReply(message);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-surface-alt cursor-pointer"
+              >
+                <span className="text-[14px]">↩</span>
+                <span>Reply</span>
+              </button>
+            )}
+            {message.body?.trim() && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(message.body || "");
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1200);
+                  } catch {
+                    // Ignore
+                  }
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-surface-alt cursor-pointer"
+              >
+                <span className="text-[13px]">📋</span>
+                <span>{copied ? "Copied!" : "Copy"}</span>
+              </button>
+            )}
+            {mine && onEdit && !message.client_status && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onEdit(message);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-surface-alt cursor-pointer"
+              >
+                <span className="text-[13px]">✎</span>
+                <span>Edit</span>
+              </button>
+            )}
+            {canDelete && onDelete && !message.client_status && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(message);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-loss hover:bg-loss-soft/50 cursor-pointer"
+              >
+                <span className="text-[13px]">🗑</span>
+                <span>Delete</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {lightboxOpen && message.media_url && typeof document !== "undefined" &&

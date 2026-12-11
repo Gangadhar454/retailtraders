@@ -44,6 +44,7 @@ public class NotificationActionReceiver extends BroadcastReceiver {
                 (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
 
         if (ACTION_MARK_READ.equals(action)) {
+            MainActivity.clearConversationMessages(conversationId);
             if (nm != null) {
                 nm.cancel(notifId);
             }
@@ -77,6 +78,7 @@ public class NotificationActionReceiver extends BroadcastReceiver {
                                 body.toString()
                         );
                         if (nm != null) {
+                            MainActivity.clearConversationMessages(conversationId);
                             if (ok) {
                                 NotificationCompat.Builder updated = new NotificationCompat.Builder(
                                         context, MainActivity.CHAT_CHANNEL_ID)
