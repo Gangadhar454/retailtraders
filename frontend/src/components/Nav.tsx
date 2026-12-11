@@ -176,7 +176,10 @@ export function Nav() {
       }
     }
     void loadNotifs();
-    const interval = setInterval(loadNotifs, 20_000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void loadNotifs();
+    }, 20_000);
     return () => {
       cancelled = true;
       clearInterval(interval);

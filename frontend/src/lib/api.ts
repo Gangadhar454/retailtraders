@@ -1103,6 +1103,18 @@ export const socialApi = {
       auth: true,
     }),
 
+  markOffline: (): void => {
+    const token = getAccessToken();
+    if (!token || typeof fetch === "undefined") return;
+    void fetch(`${API_BASE}/api/v1/presence/offline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      keepalive: true,
+    }).catch(() => {});
+  },
+
   presence: (
     username: string,
   ): Promise<{

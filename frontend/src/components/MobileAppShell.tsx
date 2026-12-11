@@ -306,6 +306,7 @@ export function MobileAppShell() {
 
     void prefetchAll();
     const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void publicApi
         .sentiment()
         .then((data) => {
@@ -460,6 +461,7 @@ export function MobileAppShell() {
       void syncUnread(false);
     }, 0);
     const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       syncNativeToken();
       void syncUnread(true);
     }, 10_000);

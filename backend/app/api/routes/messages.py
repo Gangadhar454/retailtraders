@@ -38,7 +38,7 @@ from app.schemas import (
 )
 from app.services.chat_pubsub import publish_chat_event, register_ws, unregister_ws
 from app.services.group_pnl import compute_pnl_stats_by_group
-from app.services.presence import get_presence, get_presence_batch, mark_online
+from app.services.presence import get_presence, get_presence_batch, mark_offline, mark_online
 
 router = APIRouter(tags=["messages"])
 
@@ -1269,6 +1269,8 @@ async def chat_websocket(websocket: WebSocket, token: str = Query(default="")) -
                 except Exception:
                     pass
     except WebSocketDisconnect:
-        unregister_ws(user_id, websocket)
+        if unregister_ws(user_id, websocket):
+            await mark_offline(user_id)
     except Exception:
-        unregister_ws(user_id, websocket)
+        if unregister_ws(user_id, websocket):
+            await mark_offline(user_id)

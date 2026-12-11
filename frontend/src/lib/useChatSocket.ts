@@ -98,6 +98,7 @@ export function useChatSocket({
 
     function scheduleReconnect() {
       if (unmountedRef.current) return;
+      if (typeof document !== "undefined" && document.hidden) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setConnectionState("offline");
         return;
@@ -115,6 +116,7 @@ export function useChatSocket({
 
     function connect() {
       if (unmountedRef.current) return;
+      if (typeof document !== "undefined" && document.hidden) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setConnectionState("offline");
         return;
@@ -211,6 +213,7 @@ export function useChatSocket({
 
     function forceReconnectAndSync() {
       if (unmountedRef.current) return;
+      if (typeof document !== "undefined" && document.hidden) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setConnectionState("offline");
         return;
@@ -227,21 +230,42 @@ export function useChatSocket({
       onResyncRef.current();
     }
 
+    function pauseSocket() {
+      clearTimers();
+      if (wsRef.current) {
+        const ws = wsRef.current;
+        wsRef.current = null;
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // Ignore
+        }
+      }
+      setConnectionState("offline");
+    }
+
     function handleOffline() {
       setConnectionState("offline");
       clearTimers();
     }
 
     function handleVisibilityChange() {
-      if (!document.hidden) {
+      if (document.hidden) {
+        pauseSocket();
+      } else {
         forceReconnectAndSync();
       }
     }
 
-    connect();
+    if (typeof document === "undefined" || !document.hidden) {
+      connect();
+    }
     window.addEventListener("online", forceReconnectAndSync);
     window.addEventListener("offline", handleOffline);
     window.addEventListener("focus", forceReconnectAndSync);
+    window.addEventListener("netpnl-app-pause", pauseSocket);
+    window.addEventListener("netpnl-app-resume", forceReconnectAndSync);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
@@ -250,6 +274,8 @@ export function useChatSocket({
       window.removeEventListener("online", forceReconnectAndSync);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("focus", forceReconnectAndSync);
+      window.removeEventListener("netpnl-app-pause", pauseSocket);
+      window.removeEventListener("netpnl-app-resume", forceReconnectAndSync);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (wsRef.current) {
         wsRef.current.onclose = null;

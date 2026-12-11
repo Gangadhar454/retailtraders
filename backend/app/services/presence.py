@@ -77,6 +77,29 @@ async def mark_online(user_id: uuid.UUID) -> None:
     _MEM_LAST_SEEN[uid_str] = now_dt
 
 
+async def mark_offline(user_id: uuid.UUID) -> None:
+    """Immediately mark `user_id` offline and record last_seen_at = now."""
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    uid_str = str(user_id)
+
+    client = await _get_redis()
+    if client is not None:
+        try:
+            pipe = client.pipeline()
+            pipe.delete(_online_key(user_id))
+            pipe.setex(_last_seen_key(user_id), _LAST_SEEN_TTL_SECONDS, now_iso)
+            await pipe.execute()
+            return
+        except Exception:
+            global _redis_client, _redis_retry_after
+            _redis_client = None
+            _redis_retry_after = time.monotonic() + 30.0
+
+    _MEM_ONLINE.pop(uid_str, None)
+    _MEM_LAST_SEEN[uid_str] = now_dt
+
+
 async def get_presence_batch(
     user_ids: list[uuid.UUID],
 ) -> dict[uuid.UUID, tuple[bool, datetime | None]]:

@@ -35,6 +35,8 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 import com.google.firebase.messaging.FirebaseMessaging;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -133,6 +135,43 @@ public class MainActivity extends BridgeActivity {
             WebView webView = getBridge().getWebView();
             webView.resumeTimers();
             webView.evaluateJavascript("window.dispatchEvent(new Event('netpnl-app-resume'))", null);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            webView.evaluateJavascript("window.dispatchEvent(new Event('netpnl-app-pause'))", null);
+        }
+        sendOfflinePresence();
+        super.onPause();
+    }
+
+    private void sendOfflinePresence() {
+        try {
+            SharedPreferences prefs = getSharedPreferences(
+                    NetPnlFirebaseMessagingService.PREFS_NAME, Context.MODE_PRIVATE);
+            String authToken = prefs.getString(NetPnlFirebaseMessagingService.KEY_AUTH_TOKEN, "");
+            if (authToken == null || authToken.isEmpty()) return;
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    URL url = new URL("https://retailtraders.in/api/v1/presence/offline");
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(4000);
+                    conn.setReadTimeout(4000);
+                    conn.setRequestProperty("Authorization", "Bearer " + authToken);
+                    conn.setFixedLengthStreamingMode(0);
+                    conn.setDoOutput(true);
+                    conn.getResponseCode();
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }).start();
+        } catch (Exception ignored) {
         }
     }
 

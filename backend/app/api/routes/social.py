@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import CurrentUser, DbSession, user_by_username
 from app.models import DeviceToken, Notification, PnLRecord, PostComment, User
 from app.services.fcm import send_fcm_data
-from app.services.presence import get_presence, mark_online
+from app.services.presence import get_presence, mark_offline, mark_online
 from app.schemas import (
     GlobalSearchResponse,
     NotificationListResponse,
@@ -236,6 +236,13 @@ async def create_post_comment(
 async def presence_heartbeat(current_user: CurrentUser) -> dict[str, object]:
     """Refresh the signed-in trader's online TTL in Redis."""
     await mark_online(current_user.user_id)
+    return {"ok": True}
+
+
+@router.post("/presence/offline")
+async def presence_offline(current_user: CurrentUser) -> dict[str, object]:
+    """Immediately mark the signed-in trader offline when tab/app goes inactive."""
+    await mark_offline(current_user.user_id)
     return {"ok": True}
 
 

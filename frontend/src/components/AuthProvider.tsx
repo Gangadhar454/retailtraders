@@ -138,18 +138,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, loading, login, loginWithGoogle, register, logout, refresh],
   );
 
-  // Keep user online in Redis presence cache while tab is open
+  // Keep user online in Redis presence cache ONLY while tab/app is actively visible
   useEffect(() => {
     if (!user) return;
+    const isHidden = () =>
+      typeof document !== "undefined" &&
+      (document.hidden || document.visibilityState === "hidden");
+
     const beat = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        return;
-      }
+      if (isHidden()) return;
       void socialApi.heartbeat().catch(() => {});
     };
+
+    const goOffline = () => {
+      socialApi.markOffline();
+    };
+
+    const handleVisibilityChange = () => {
+      if (isHidden()) {
+        goOffline();
+      } else {
+        beat();
+      }
+    };
+
     beat();
     const interval = setInterval(beat, 30_000);
-    return () => clearInterval(interval);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", goOffline);
+    window.addEventListener("netpnl-app-pause", goOffline);
+    window.addEventListener("netpnl-app-resume", beat);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", goOffline);
+      window.removeEventListener("netpnl-app-pause", goOffline);
+      window.removeEventListener("netpnl-app-resume", beat);
+    };
   }, [user]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

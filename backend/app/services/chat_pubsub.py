@@ -24,13 +24,17 @@ async def register_ws(user_id: uuid.UUID, ws: WebSocket) -> None:
     ensure_redis_listener()
 
 
-def unregister_ws(user_id: uuid.UUID, ws: WebSocket) -> None:
+def unregister_ws(user_id: uuid.UUID, ws: WebSocket) -> bool:
+    """Remove `ws` for `user_id`. Returns True if no connections remain for that user."""
     uid = str(user_id)
     conns = _CONNECTIONS.get(uid)
     if conns:
         conns.discard(ws)
         if not conns:
             _CONNECTIONS.pop(uid, None)
+            return True
+        return False
+    return True
 
 
 async def _deliver_local(target_user_ids: list[str], event: dict) -> None:
