@@ -49,6 +49,7 @@ interface MessagesPanelProps {
   singleUserMode?: boolean;
   fullScreenMobile?: boolean;
   onThreadChange?: (inThread: boolean) => void;
+  onRegisterBackHandler?: (fn: () => boolean) => void;
 }
 
 function shortTime(iso: string): string {
@@ -83,6 +84,7 @@ export function MessagesPanel({
   singleUserMode = false,
   fullScreenMobile = false,
   onThreadChange,
+  onRegisterBackHandler,
 }: MessagesPanelProps) {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
   const [conversations, setConversations] = useState<ConversationPreview[]>([]);
@@ -140,6 +142,8 @@ export function MessagesPanel({
   const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
   const [selectedMessage, setSelectedMessage] = useState<DirectMessage | null>(null);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const chatMenuRef = useRef<HTMLDivElement>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
@@ -733,6 +737,63 @@ export function MessagesPanel({
     onThreadChange?.(inActiveThread);
   }, [inActiveThread, onThreadChange]);
 
+  useEffect(() => {
+    if (!chatMenuOpen) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (chatMenuRef.current && !chatMenuRef.current.contains(e.target as Node)) {
+        setChatMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("touchstart", onDown);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("touchstart", onDown);
+    };
+  }, [chatMenuOpen]);
+
+  useEffect(() => {
+    if (!onRegisterBackHandler) return;
+    onRegisterBackHandler(() => {
+      if (selectedMessage) {
+        setSelectedMessage(null);
+        return true;
+      }
+      if (chatMenuOpen) {
+        setChatMenuOpen(false);
+        return true;
+      }
+      if (groupInfoOpen) {
+        setGroupInfoOpen(false);
+        return true;
+      }
+      if (publishPnlOpen) {
+        setPublishPnlOpen(false);
+        return true;
+      }
+      if (inActiveThread && !singleUserMode) {
+        setSelectedConvId(null);
+        setActiveConvId(null);
+        setLoadedThreadKey(null);
+        setMessages([]);
+        onSelectChat?.(null);
+        onSelectConversation?.(null);
+        return true;
+      }
+      return false;
+    });
+  }, [
+    onRegisterBackHandler,
+    selectedMessage,
+    chatMenuOpen,
+    groupInfoOpen,
+    publishPnlOpen,
+    inActiveThread,
+    singleUserMode,
+    onSelectChat,
+    onSelectConversation,
+  ]);
+
   const currentThreadKey = effectiveConvId || selectedUsername || null;
   const isStaleThread =
     Boolean(currentThreadKey) && loadedThreadKey !== currentThreadKey;
@@ -1067,48 +1128,89 @@ export function MessagesPanel({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {threadType === "group" && activeConvId && (
+            {/* WhatsApp-style Vertical Three Dots Menu */}
+            <div ref={chatMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setGroupInfoOpen(true)}
-                title="Group Info & Settings"
-                aria-label="Group Info"
-                className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[12px] font-bold text-white hover:bg-white/20 transition-colors cursor-pointer"
+                onClick={() => setChatMenuOpen((v) => !v)}
+                aria-label="Chat options"
+                title="Chat options"
+                className="grid h-8 w-8 place-items-center rounded-full text-white hover:bg-white/15 transition-colors cursor-pointer"
               >
-                ⓘ
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-4.5 w-4.5">
+                  <circle cx="12" cy="5" r="1.8" />
+                  <circle cx="12" cy="12" r="1.8" />
+                  <circle cx="12" cy="19" r="1.8" />
+                </svg>
               </button>
-            )}
-            {threadType === "dm" && activeConvId && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (
-                    !window.confirm(
-                      `Remove chat with ${threadPeer?.display_name || selectedUsername} from your chat list?`,
-                    )
-                  ) {
-                    return;
-                  }
-                  await messagesApi.deleteConversation(activeConvId);
-                  backToList();
-                  void loadConversations();
-                }}
-                title="Delete chat from list"
-                aria-label="Delete chat"
-                className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-[12px] text-white hover:bg-rose-500/80 transition-colors cursor-pointer"
-              >
-                🗑
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              title={expanded ? "Shrink chat" : "Enlarge chat"}
-              aria-label={expanded ? "Shrink chat" : "Enlarge chat"}
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer"
-            >
-              {expandIcon}
-            </button>
+
+              {chatMenuOpen && (
+                <div className="absolute right-0 top-full z-50 mt-1.5 w-44 overflow-hidden rounded-2xl border border-line bg-surface py-1 text-[13px] text-foreground shadow-xl">
+                  {threadType === "group" && activeConvId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        setGroupInfoOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-surface-alt cursor-pointer"
+                    >
+                      <span>ⓘ</span>
+                      <span>Group Info</span>
+                    </button>
+                  )}
+                  {threadType === "dm" && threadPeer?.username && (
+                    <Link
+                      href={`/u/${encodeURIComponent(threadPeer.username)}`}
+                      onClick={() => setChatMenuOpen(false)}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-surface-alt"
+                    >
+                      <span>👤</span>
+                      <span>View Profile</span>
+                    </Link>
+                  )}
+                  {!fullScreenMobile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        setExpanded((v) => !v);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-surface-alt cursor-pointer"
+                    >
+                      <span>{expanded ? "↙" : "↗"}</span>
+                      <span>{expanded ? "Shrink chat" : "Enlarge chat"}</span>
+                    </button>
+                  )}
+                  {activeConvId && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setChatMenuOpen(false);
+                        const label =
+                          threadType === "group"
+                            ? threadTitle || "this group"
+                            : threadPeer?.display_name || selectedUsername || "this chat";
+                        if (
+                          !window.confirm(
+                            `Delete chat with ${label} from your chat list?`,
+                          )
+                        ) {
+                          return;
+                        }
+                        await messagesApi.deleteConversation(activeConvId);
+                        backToList();
+                        void loadConversations();
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-loss hover:bg-loss-soft/50 cursor-pointer"
+                    >
+                      <span>🗑</span>
+                      <span>Delete chat</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : (
@@ -1300,6 +1402,7 @@ export function MessagesPanel({
                         setTimeout(() => composerInputRef.current?.focus(), 40);
                       }}
                       selected={selectedMessage?.message_id === m.message_id}
+                      isNearBottom={idx >= messages.length - 2}
                       onLongPressSelect={(msg) =>
                         setSelectedMessage((prev) =>
                           prev?.message_id === msg.message_id ? null : msg,
@@ -1650,32 +1753,6 @@ export function MessagesPanel({
                         ) : null}
                       </div>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    title="Delete chat from list"
-                    aria-label={`Delete ${title} from chat list`}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      if (
-                        !window.confirm(
-                          `Remove "${title}" from your chat list?`,
-                        )
-                      ) {
-                        return;
-                      }
-                      try {
-                        await messagesApi.deleteConversation(c.conversation_id);
-                        setConversations((prev) =>
-                          prev.filter((x) => x.conversation_id !== c.conversation_id),
-                        );
-                      } catch {
-                        // Ignore
-                      }
-                    }}
-                    className="shrink-0 rounded-lg p-1.5 text-[11px] text-muted opacity-70 transition-opacity hover:bg-loss-soft hover:text-loss sm:opacity-0 sm:group-hover/row:opacity-100 cursor-pointer"
-                  >
-                    🗑
                   </button>
                   </div>
                 );

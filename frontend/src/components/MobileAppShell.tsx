@@ -155,6 +155,7 @@ export function MobileAppShell() {
   const lastConvStampRef = useRef<Map<string, string>>(new Map());
   const [dmTarget, setDmTarget] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const chatBackHandlerRef = useRef<(() => boolean) | null>(null);
   const [incomingBanner, setIncomingBanner] = useState<{
     sender: string;
     body: string;
@@ -538,6 +539,34 @@ export function MobileAppShell() {
     const t = setTimeout(() => setIncomingBanner(null), 4000);
     return () => clearTimeout(t);
   }, [incomingBanner]);
+
+  // Register native Android hardware back button handler for in-app navigation
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const win = window as unknown as { __netpnlHandleAndroidBack?: () => boolean };
+    win.__netpnlHandleAndroidBack = () => {
+      if (newChatOpen) {
+        setNewChatOpen(false);
+        return true;
+      }
+      if (helpOpen) {
+        setHelpOpen(false);
+        return true;
+      }
+      if (activeTab === "chats" && chatBackHandlerRef.current?.()) {
+        return true;
+      }
+      if (activeTab !== "pulse") {
+        setInChatThread(false);
+        setActiveTab("pulse");
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__netpnlHandleAndroidBack;
+    };
+  }, [newChatOpen, helpOpen, activeTab]);
 
   // Search traders inside New Chat bottom sheet
   useEffect(() => {
@@ -1134,6 +1163,9 @@ export function MobileAppShell() {
                   onSelectChat={setDmTarget}
                   fullScreenMobile
                   onThreadChange={setInChatThread}
+                  onRegisterBackHandler={(fn) => {
+                    chatBackHandlerRef.current = fn;
+                  }}
                 />
               </div>
 

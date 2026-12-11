@@ -128,6 +128,7 @@ export function ChatMessageBubble({
   currentUsername,
   selected = false,
   onLongPressSelect,
+  isNearBottom = false,
 }: {
   message: DirectMessage;
   mine: boolean;
@@ -143,6 +144,7 @@ export function ChatMessageBubble({
   currentUsername?: string | null;
   selected?: boolean;
   onLongPressSelect?: (m: DirectMessage) => void;
+  isNearBottom?: boolean;
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -151,6 +153,7 @@ export function ChatMessageBubble({
   const menuRef = useRef<HTMLDivElement>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastTouchTimeRef = useRef<number>(0);
   const swipeAxisRef = useRef<"x" | "y" | null>(null);
   const swipeTriggeredRef = useRef(false);
   const type = message.message_type || "text";
@@ -195,6 +198,7 @@ export function ChatMessageBubble({
   const canSwipeEdit = Boolean(mine && onEdit && !message.client_status);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    lastTouchTimeRef.current = Date.now();
     const touch = e.touches[0];
     if (touch) {
       touchStartRef.current = { x: touch.clientX, y: touch.clientY };
@@ -368,6 +372,10 @@ export function ChatMessageBubble({
           onContextMenu={(e) => {
             if (!hasActions) return;
             e.preventDefault();
+            // On touch devices, long-press already opens the WhatsApp top action bar
+            if (onLongPressSelect && Date.now() - lastTouchTimeRef.current < 1000) {
+              return;
+            }
             setMenuOpen(true);
           }}
           onTouchStart={handleTouchStart}
@@ -573,9 +581,9 @@ export function ChatMessageBubble({
         {/* WhatsApp-style Context Menu (hover chevron, right-click, or mobile long-press) */}
         {menuOpen && hasActions && (
           <div
-            className={`absolute top-full z-40 mt-1 w-40 overflow-hidden rounded-2xl border border-line bg-surface py-1 text-[13px] text-foreground shadow-xl ${
-              mine ? "right-0" : "left-0"
-            }`}
+            className={`absolute z-40 w-40 overflow-hidden rounded-2xl border border-line bg-surface py-1 text-[13px] text-foreground shadow-xl ${
+              isNearBottom ? "bottom-full mb-1" : "top-full mt-1"
+            } ${mine ? "right-0" : "left-0"}`}
           >
             {onReply && (
               <button

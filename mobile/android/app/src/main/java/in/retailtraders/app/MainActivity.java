@@ -96,18 +96,32 @@ public class MainActivity extends BridgeActivity {
         requestNotificationPermissionIfNeeded();
         refreshAndStoreFcmToken();
 
-        // Handle hardware back button inside WebView history before closing the app
+        // Handle hardware back button inside in-app JS navigation & WebView history
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 WebView webView = getBridge() != null ? getBridge().getWebView() : null;
-                if (webView != null && webView.canGoBack()) {
-                    webView.goBack();
-                } else {
+                if (webView == null) {
                     setEnabled(false);
                     getOnBackPressedDispatcher().onBackPressed();
                     setEnabled(true);
+                    return;
                 }
+                webView.evaluateJavascript(
+                        "(function(){ return window.__netpnlHandleAndroidBack ? window.__netpnlHandleAndroidBack() : false; })()",
+                        value -> {
+                            if ("true".equals(value)) {
+                                return;
+                            }
+                            if (webView.canGoBack()) {
+                                webView.goBack();
+                            } else {
+                                setEnabled(false);
+                                getOnBackPressedDispatcher().onBackPressed();
+                                setEnabled(true);
+                            }
+                        }
+                );
             }
         });
     }
