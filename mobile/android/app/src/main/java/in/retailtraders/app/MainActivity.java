@@ -59,7 +59,8 @@ public class MainActivity extends BridgeActivity {
             rootView.setBackgroundColor(Color.parseColor("#0B1F44"));
             ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
                 Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
                 return WindowInsetsCompat.CONSUMED;
             });
         }
@@ -81,6 +82,16 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            webView.resumeTimers();
+            webView.evaluateJavascript("window.dispatchEvent(new Event('netpnl-app-resume'))", null);
+        }
     }
 
     @Override

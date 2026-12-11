@@ -1276,6 +1276,8 @@ export function MessagesPanel({
             <input
               ref={composerInputRef}
               type="text"
+              enterKeyHint="send"
+              autoComplete="off"
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
@@ -1538,7 +1540,8 @@ export function MessagesPanel({
             )}
           </div>
 
-          {/* Primary Open Chat CTA */}
+          {/* Primary Open Chat CTA (hidden when already in full-screen mobile chat) */}
+          {!fullScreenMobile && (
           <div className="border-t border-line p-3.5">
             {onOpenFullChat ? (
               <button
@@ -1575,6 +1578,7 @@ export function MessagesPanel({
               </Link>
             )}
           </div>
+          )}
         </>
       )}
 

@@ -294,9 +294,18 @@ export function MobileAppShell() {
     const id = setInterval(() => {
       void syncUnread(true);
     }, 10_000);
+    const onResume = () => {
+      if (typeof document === "undefined" || !document.hidden) {
+        void syncUnread(true);
+      }
+    };
+    window.addEventListener("netpnl-app-resume", onResume);
+    document.addEventListener("visibilitychange", onResume);
     return () => {
       clearTimeout(t);
       clearInterval(id);
+      window.removeEventListener("netpnl-app-resume", onResume);
+      document.removeEventListener("visibilitychange", onResume);
     };
   }, [authLoading, syncUnread]);
 
