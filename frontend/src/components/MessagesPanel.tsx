@@ -47,6 +47,8 @@ interface MessagesPanelProps {
   onSelectConversation?: (conversationId: string | null) => void;
   onOpenFullChat?: () => void;
   singleUserMode?: boolean;
+  fullScreenMobile?: boolean;
+  onThreadChange?: (inThread: boolean) => void;
 }
 
 function shortTime(iso: string): string {
@@ -79,6 +81,8 @@ export function MessagesPanel({
   onSelectConversation,
   onOpenFullChat,
   singleUserMode = false,
+  fullScreenMobile = false,
+  onThreadChange,
 }: MessagesPanelProps) {
   const { user, isAuthenticated } = useAuth();
   const [conversations, setConversations] = useState<ConversationPreview[]>([]);
@@ -712,6 +716,10 @@ export function MessagesPanel({
   const inActiveThread =
     isAuthenticated && Boolean(effectiveConvId || selectedUsername);
 
+  useEffect(() => {
+    onThreadChange?.(inActiveThread);
+  }, [inActiveThread, onThreadChange]);
+
   const currentThreadKey = effectiveConvId || selectedUsername || null;
   const isStaleThread =
     Boolean(currentThreadKey) && loadedThreadKey !== currentThreadKey;
@@ -783,13 +791,13 @@ export function MessagesPanel({
             }
           : undefined
       }
-      className={`card relative flex flex-col overflow-hidden ${
+      className={`${fullScreenMobile ? "relative flex h-full w-full flex-col overflow-hidden bg-surface" : `card relative flex flex-col overflow-hidden ${
         expanded
           ? "shadow-2xl"
           : inActiveThread
             ? "h-[calc(100dvh-15rem)] min-h-[340px] max-h-[540px]"
             : "h-[calc(100dvh-11rem)] min-h-[440px] max-h-[680px]"
-      }`}
+      }`}`}
     >
       {expanded && (
         <ResizeHandles

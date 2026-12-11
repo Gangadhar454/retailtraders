@@ -21,6 +21,8 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.Person;
+import androidx.core.app.RemoteInput;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -33,7 +35,8 @@ import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
 
-    private static final String CHAT_CHANNEL_ID = "netpnl_chat_messages";
+    public static final String CHAT_CHANNEL_ID = "netpnl_chat_messages";
+    public static final String SOCIAL_CHANNEL_ID = "netpnl_social_alerts";
     private static final int REQ_POST_NOTIFICATIONS = 1001;
 
     @Override
@@ -61,7 +64,7 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
-        createChatNotificationChannel();
+        createNotificationChannels();
         requestNotificationPermissionIfNeeded();
 
         // Handle hardware back button inside WebView history before closing the app
@@ -99,23 +102,32 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void createChatNotificationChannel() {
+    private void createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm == null) return;
+
+            NotificationChannel chatChannel = new NotificationChannel(
                     CHAT_CHANNEL_ID,
                     "Trader Chat Messages",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            channel.setDescription("Real-time trader DMs and group chat notifications");
-            channel.enableVibration(true);
-            channel.enableLights(true);
-            channel.setLightColor(Color.parseColor("#1D63ED"));
-            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            chatChannel.setDescription("WhatsApp-style real-time trader DMs and group messages");
+            chatChannel.enableVibration(true);
+            chatChannel.enableLights(true);
+            chatChannel.setLightColor(Color.parseColor("#1D63ED"));
+            chatChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(chatChannel);
 
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) {
-                nm.createNotificationChannel(channel);
-            }
+            NotificationChannel socialChannel = new NotificationChannel(
+                    SOCIAL_CHANNEL_ID,
+                    "Followers & P&L Activity",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            socialChannel.setDescription("New followers, comments, reactions, and @mentions");
+            socialChannel.enableVibration(true);
+            socialChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(socialChannel);
         }
     }
 
@@ -134,40 +146,135 @@ public class MainActivity extends BridgeActivity {
 
     private class NetPnlNotificationBridge {
         @JavascriptInterface
-        public void showChatNotification(String title, String body) {
-            runOnUiThread(() -> postNativeNotification(title, body));
+        public void showChatNotification(String title, String body, String conversationId, String authToken) {
+            runOnUiThread(() -> postWhatsAppChatNotification(title, body, conversationId, authToken));
+        }
+
+        @JavascriptInterface
+        public void showSocialNotification(String notifKey, String title, String body) {
+            runOnUiThread(() -> postSocialNotification(notifKey, title, body));
         }
     }
 
-    private void postNativeNotification(String title, String body) {
-        if (Build.VERSION.SDK_INT >= 33
-                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
+    private boolean hasNotificationPermission() {
+        return Build.VERSION.SDK_INT < 33
+                || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
 
+    private PendingIntent createLaunchPendingIntent(int requestCode) {
         Intent intent = new Intent(this, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, intent, flags);
+        return PendingIntent.getActivity(this, requestCode, intent, flags);
+    }
+
+    private void postWhatsAppChatNotification(
+            String senderName,
+            String messageText,
+            String conversationId,
+            String authToken
+    ) {
+        if (!hasNotificationPermission()) return;
+
+        String safeSender = (senderName != null && !senderName.isEmpty()) ? senderName : "Trader";
+        String safeBody = (messageText != null && !messageText.isEmpty()) ? messageText : "New message";
+        String safeConvId = (conversationId != null && !conversationId.isEmpty())
+                ? conversationId
+                : ("conv_" + safeSender);
+
+        int notifId = Math.abs(safeConvId.hashCode());
+        if (notifId == 0) notifId = 101;
+
+        Person sender = new Person.Builder().setName(safeSender).build();
+        Person me = new Person.Builder().setName("You").build();
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me)
+                .addMessage(safeBody, System.currentTimeMillis(), sender);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHAT_CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title != null && !title.isEmpty() ? title : "NetPnL")
-                .setContentText(body != null ? body : "New message")
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : "New message"))
+                .setStyle(style)
+                .setColor(Color.parseColor("#1D63ED"))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
-                .setContentIntent(pendingIntent);
+                .setContentIntent(createLaunchPendingIntent(notifId));
+
+        // Add WhatsApp-style Reply & Mark as Read actions when we have a real conversationId + authToken
+        if (conversationId != null && !conversationId.isEmpty()
+                && authToken != null && !authToken.isEmpty()) {
+            int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                mutableFlags |= PendingIntent.FLAG_MUTABLE;
+            }
+            int immutableFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                immutableFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+
+            // Inline Reply action
+            RemoteInput remoteInput = new RemoteInput.Builder(NotificationActionReceiver.KEY_TEXT_REPLY)
+                    .setLabel("Reply to " + safeSender)
+                    .build();
+            Intent replyIntent = new Intent(this, NotificationActionReceiver.class);
+            replyIntent.setAction(NotificationActionReceiver.ACTION_REPLY);
+            replyIntent.putExtra(NotificationActionReceiver.EXTRA_CONVERSATION_ID, safeConvId);
+            replyIntent.putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId);
+            replyIntent.putExtra(NotificationActionReceiver.EXTRA_AUTH_TOKEN, authToken);
+            replyIntent.putExtra(NotificationActionReceiver.EXTRA_SENDER_NAME, safeSender);
+            PendingIntent replyPending = PendingIntent.getBroadcast(
+                    this, notifId * 10 + 1, replyIntent, mutableFlags);
+            NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
+                    R.mipmap.ic_launcher, "Reply", replyPending)
+                    .addRemoteInput(remoteInput)
+                    .setAllowGeneratedReplies(true)
+                    .build();
+            builder.addAction(replyAction);
+
+            // Mark as Read action
+            Intent readIntent = new Intent(this, NotificationActionReceiver.class);
+            readIntent.setAction(NotificationActionReceiver.ACTION_MARK_READ);
+            readIntent.putExtra(NotificationActionReceiver.EXTRA_CONVERSATION_ID, safeConvId);
+            readIntent.putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId);
+            readIntent.putExtra(NotificationActionReceiver.EXTRA_AUTH_TOKEN, authToken);
+            PendingIntent readPending = PendingIntent.getBroadcast(
+                    this, notifId * 10 + 2, readIntent, immutableFlags);
+            NotificationCompat.Action readAction = new NotificationCompat.Action.Builder(
+                    R.mipmap.ic_launcher, "Mark as read", readPending)
+                    .build();
+            builder.addAction(readAction);
+        }
 
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
-            int notifId = (int) (System.currentTimeMillis() & 0x7fffffff);
+            nm.notify(notifId, builder.build());
+        }
+    }
+
+    private void postSocialNotification(String notifKey, String title, String body) {
+        if (!hasNotificationPermission()) return;
+
+        int notifId = notifKey != null ? Math.abs(notifKey.hashCode()) : (int) (System.currentTimeMillis() & 0x7fffffff);
+        if (notifId == 0) notifId = 202;
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, SOCIAL_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title != null && !title.isEmpty() ? title : "NetPnL")
+                .setContentText(body != null ? body : "New activity")
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : "New activity"))
+                .setColor(Color.parseColor("#1D63ED"))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(createLaunchPendingIntent(notifId));
+
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
             nm.notify(notifId, builder.build());
         }
     }
