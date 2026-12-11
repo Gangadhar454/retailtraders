@@ -20,6 +20,7 @@ const robotoMono = Roboto_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://retailtraders.in"),
   title: {
     default: "NetPnL — India's Retail Trader Community & Daily P&L",
     template: "%s · NetPnL",
@@ -38,16 +39,18 @@ export const metadata: Metadata = {
     "Angel One",
   ],
   openGraph: {
-    title: "NetPnL — India's Retail Trader Community & Daily P&L",
+    url: "https://retailtraders.in",
+    siteName: "NetPnL",
+    title: "NetPnL — Did Retail Traders Gain or Lose Today?",
     description:
-      "A community space where Indian retail traders gather and share their daily P&L. See whether retail traders gained or lost money today.",
+      "Broker-verified daily P&L, live trader leaderboard, and real-time community chat for Indian retail traders.",
     type: "website",
   },
   twitter: {
-    card: "summary",
-    title: "NetPnL — Did retail traders gain or lose today?",
+    card: "summary_large_image",
+    title: "NetPnL — Did Retail Traders Gain or Lose Today?",
     description:
-      "A community space where Indian retail traders gather, share their daily trading P&L, and track overall retail market sentiment.",
+      "Broker-verified daily P&L, live retail sentiment, and real-time trader chat for Indian retail traders.",
   },
 };
 
