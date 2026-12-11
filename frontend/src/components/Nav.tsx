@@ -196,6 +196,10 @@ export function Nav() {
     }
   }
 
+  if (pathname?.startsWith("/app")) {
+    return null;
+  }
+
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-gradient-to-r from-[#0B1F44] via-[#102957] to-[#13316C] text-white shadow-md">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-4 px-4 sm:px-6">

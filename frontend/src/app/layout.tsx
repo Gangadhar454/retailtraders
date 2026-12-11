@@ -3,6 +3,7 @@ import { Inter, Roboto_Mono } from "next/font/google";
 
 import { AuthProvider } from "@/components/AuthProvider";
 import { Footer } from "@/components/Footer";
+import { FooterGate } from "@/components/FooterGate";
 import { Nav } from "@/components/Nav";
 import "./globals.css";
 
@@ -78,7 +79,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AuthProvider>
           <Nav />
           <main className="flex-1">{children}</main>
-          <Footer />
+          <FooterGate>
+            <Footer />
+          </FooterGate>
         </AuthProvider>
       </body>
     </html>

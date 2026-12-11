@@ -1,0 +1,29 @@
+{
+  "appId": "in.retailtraders.app",
+  "appName": "NetPnL",
+  "webDir": "www",
+  "server": {
+    "url": "https://retailtraders.in/app",
+    "cleartext": false,
+    "allowNavigation": [
+      "retailtraders.in",
+      "*.retailtraders.in"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0B1F44"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 1200,
+      "backgroundColor": "#0B1F44",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0B1F44"
+    }
+  }
+}
