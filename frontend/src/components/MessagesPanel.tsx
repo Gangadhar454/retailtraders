@@ -139,6 +139,7 @@ export function MessagesPanel({
   const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
   const [replyTo, setReplyTo] = useState<DirectMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<DirectMessage | null>(null);
+  const [selectedMessage, setSelectedMessage] = useState<DirectMessage | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
@@ -821,7 +822,110 @@ export function MessagesPanel({
         />
       )}
       {/* Header */}
-      {inActiveThread ? (
+      {inActiveThread && selectedMessage ? (
+        <div className="flex items-center justify-between gap-2 bg-[#0B1F44] px-3 py-2.5 sm:px-3.5 sm:py-3 text-white">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSelectedMessage(null)}
+              aria-label="Clear message selection"
+              className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+            >
+              <svg viewBox="0 0 24 24" fill="none" className="h-4.5 w-4.5">
+                <path
+                  d="M15 18l-6-6 6-6"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <span className="text-[15px] font-bold">1</span>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const msg = selectedMessage;
+                setSelectedMessage(null);
+                setEditingMessage(null);
+                setReplyTo(msg);
+                setTimeout(() => composerInputRef.current?.focus(), 40);
+              }}
+              aria-label="Reply"
+              title="Reply"
+              className="grid h-9 w-9 place-items-center rounded-full text-[16px] text-white hover:bg-white/15 cursor-pointer"
+            >
+              ↩
+            </button>
+            {selectedMessage.body?.trim() && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const text = selectedMessage.body || "";
+                  setSelectedMessage(null);
+                  try {
+                    await navigator.clipboard.writeText(text);
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                aria-label="Copy"
+                title="Copy"
+                className="grid h-9 w-9 place-items-center rounded-full text-[15px] text-white hover:bg-white/15 cursor-pointer"
+              >
+                📋
+              </button>
+            )}
+            {selectedMessage.sender_id === user?.user_id && !selectedMessage.client_status && (
+              <button
+                type="button"
+                onClick={() => {
+                  const msg = selectedMessage;
+                  setSelectedMessage(null);
+                  setReplyTo(null);
+                  clearStagedMedia();
+                  setEditingMessage(msg);
+                  setDraft(msg.body || "");
+                  setTimeout(() => composerInputRef.current?.focus(), 40);
+                }}
+                aria-label="Edit"
+                title="Edit"
+                className="grid h-9 w-9 place-items-center rounded-full text-[15px] text-white hover:bg-white/15 cursor-pointer"
+              >
+                ✎
+              </button>
+            )}
+            {(selectedMessage.sender_id === user?.user_id ||
+              (threadType === "group" && isGroupAdmin)) &&
+              !selectedMessage.client_status && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const msg = selectedMessage;
+                    setSelectedMessage(null);
+                    try {
+                      await messagesApi.deleteMessage(msg.message_id);
+                      setMessages((prev) =>
+                        prev.filter((x) => x.message_id !== msg.message_id),
+                      );
+                      void loadConversations();
+                    } catch {
+                      setMediaError("Could not delete message.");
+                    }
+                  }}
+                  aria-label="Delete"
+                  title="Delete"
+                  className="grid h-9 w-9 place-items-center rounded-full text-[15px] text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                >
+                  🗑
+                </button>
+              )}
+          </div>
+        </div>
+      ) : inActiveThread ? (
         <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#0B1F44] to-[#13316C] px-3 py-2.5 sm:px-3.5 sm:py-3 text-white">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             {!singleUserMode && (
@@ -1182,15 +1286,25 @@ export function MessagesPanel({
                           : null
                       }
                       onReply={(msg) => {
+                        setSelectedMessage(null);
                         setEditingMessage(null);
                         setReplyTo(msg);
+                        setTimeout(() => composerInputRef.current?.focus(), 40);
                       }}
                       onEdit={(msg) => {
+                        setSelectedMessage(null);
                         setReplyTo(null);
                         clearStagedMedia();
                         setEditingMessage(msg);
                         setDraft(msg.body || "");
+                        setTimeout(() => composerInputRef.current?.focus(), 40);
                       }}
+                      selected={selectedMessage?.message_id === m.message_id}
+                      onLongPressSelect={(msg) =>
+                        setSelectedMessage((prev) =>
+                          prev?.message_id === msg.message_id ? null : msg,
+                        )
+                      }
                       canDelete={
                         m.sender_id === user?.user_id ||
                         (threadType === "group" && isGroupAdmin)

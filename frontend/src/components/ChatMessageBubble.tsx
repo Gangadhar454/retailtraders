@@ -126,6 +126,8 @@ export function ChatMessageBubble({
   onRetry,
   showReadReceipt = false,
   currentUsername,
+  selected = false,
+  onLongPressSelect,
 }: {
   message: DirectMessage;
   mine: boolean;
@@ -139,12 +141,18 @@ export function ChatMessageBubble({
   onRetry?: (m: DirectMessage) => void;
   showReadReceipt?: boolean;
   currentUsername?: string | null;
+  selected?: boolean;
+  onLongPressSelect?: (m: DirectMessage) => void;
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [swipeX, setSwipeX] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeAxisRef = useRef<"x" | "y" | null>(null);
+  const swipeTriggeredRef = useRef(false);
   const type = message.message_type || "text";
 
   useEffect(() => {
@@ -174,18 +182,81 @@ export function ChatMessageBubble({
     }
   };
 
-  const handleTouchStart = () => {
+  const vibrateOnce = (ms = 14) => {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  const canSwipeEdit = Boolean(mine && onEdit && !message.client_status);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (touch) {
+      touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+      swipeAxisRef.current = null;
+      swipeTriggeredRef.current = false;
+    }
     clearLongPress();
     longPressTimerRef.current = setTimeout(() => {
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        try {
-          navigator.vibrate(14);
-        } catch {
-          // Ignore
-        }
+      vibrateOnce(15);
+      if (onLongPressSelect) {
+        onLongPressSelect(message);
+      } else {
+        setMenuOpen(true);
       }
-      setMenuOpen(true);
-    }, 380);
+    }, 360);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    const touch = e.touches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+      clearLongPress();
+    }
+
+    if (!swipeAxisRef.current) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) + 4) {
+        swipeAxisRef.current = "x";
+      } else if (Math.abs(dy) > 10) {
+        swipeAxisRef.current = "y";
+      }
+    }
+
+    if (swipeAxisRef.current === "x") {
+      let nextX = 0;
+      if (dx > 0 && onReply) {
+        nextX = Math.min(68, dx * 0.72);
+      } else if (dx < 0 && canSwipeEdit) {
+        nextX = Math.max(-68, dx * 0.72);
+      }
+      if (!swipeTriggeredRef.current && Math.abs(nextX) >= 48) {
+        swipeTriggeredRef.current = true;
+        vibrateOnce(12);
+      }
+      setSwipeX(nextX);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    clearLongPress();
+    if (swipeX >= 48 && onReply) {
+      onReply(message);
+    } else if (swipeX <= -48 && canSwipeEdit && onEdit) {
+      onEdit(message);
+    }
+    touchStartRef.current = null;
+    swipeAxisRef.current = null;
+    swipeTriggeredRef.current = false;
+    setSwipeX(0);
   };
 
   const hasActions = Boolean(
@@ -255,13 +326,43 @@ export function ChatMessageBubble({
 
   return (
     <div
-      className={`group flex flex-col ${mine ? "items-end" : "items-start"} ${
+      onClick={() => {
+        if (selected && onLongPressSelect) {
+          onLongPressSelect(message);
+        }
+      }}
+      className={`group relative flex flex-col transition-colors ${mine ? "items-end" : "items-start"} ${
         compactTop ? "-mt-1.5" : ""
-      }`}
+      } ${selected ? "rounded-xl bg-brand/15 px-1.5 py-1 -mx-1.5" : ""}`}
     >
+      {/* WhatsApp Swipe-to-Reply / Swipe-to-Edit Visual Indicators */}
+      {swipeX > 12 && (
+        <span
+          style={{ opacity: Math.min(1, swipeX / 48) }}
+          className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 grid h-8 w-8 place-items-center rounded-full bg-surface text-[14px] text-brand shadow-md border border-line"
+        >
+          ↩
+        </span>
+      )}
+      {swipeX < -12 && (
+        <span
+          style={{ opacity: Math.min(1, Math.abs(swipeX) / 48) }}
+          className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 grid h-8 w-8 place-items-center rounded-full bg-surface text-[14px] text-brand shadow-md border border-line"
+        >
+          ✎
+        </span>
+      )}
+
       <div
         ref={menuRef}
-        className={`relative flex max-w-[85%] items-center gap-1.5 ${mine ? "flex-row-reverse" : "flex-row"}`}
+        style={
+          swipeX !== 0
+            ? { transform: `translateX(${swipeX}px)` }
+            : undefined
+        }
+        className={`relative flex max-w-[85%] items-center gap-1.5 ${
+          swipeX === 0 ? "transition-transform duration-150" : ""
+        } ${mine ? "flex-row-reverse" : "flex-row"}`}
       >
         <div
           onContextMenu={(e) => {
@@ -270,11 +371,11 @@ export function ChatMessageBubble({
             setMenuOpen(true);
           }}
           onTouchStart={handleTouchStart}
-          onTouchEnd={clearLongPress}
-          onTouchMove={clearLongPress}
-          onTouchCancel={clearLongPress}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
           className={`relative overflow-hidden rounded-2xl shadow-2xs transition-transform ${
-            menuOpen ? "scale-[0.98] ring-2 ring-brand/40" : ""
+            menuOpen || selected ? "ring-2 ring-brand/45" : ""
           } ${
             mine
               ? "rounded-br-sm bg-brand text-white"
@@ -289,10 +390,10 @@ export function ChatMessageBubble({
                 setMenuOpen((prev) => !prev);
               }}
               aria-label="Message options"
-              className={`absolute right-1.5 top-1 z-10 grid h-5 w-5 place-items-center rounded-full text-[11px] transition-opacity sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 cursor-pointer ${
+              className={`hidden sm:group-hover:grid sm:focus:grid absolute right-1.5 top-1 z-10 h-5 w-5 place-items-center rounded-full text-[11px] transition-opacity cursor-pointer ${
                 mine
-                  ? "bg-black/20 text-white/90 hover:bg-black/35"
-                  : "bg-surface-alt/90 text-ink-soft hover:bg-surface-alt"
+                  ? "bg-black/25 text-white/95 hover:bg-black/40"
+                  : "bg-surface-alt/95 text-ink-soft hover:bg-surface-alt"
               }`}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-3 w-3">
