@@ -3,11 +3,13 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import func, or_, select, update
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession, user_by_username
-from app.models import Notification, PnLRecord, PostComment, User
+from app.models import DeviceToken, Notification, PnLRecord, PostComment, User
+from app.services.fcm import send_fcm_data
 from app.services.presence import get_presence, mark_online
 from app.schemas import (
     GlobalSearchResponse,
@@ -194,19 +196,32 @@ async def create_post_comment(
     )
     db.add(comment)
 
+    notif_obj: Notification | None = None
     if record.user_id != current_user.user_id:
-        db.add(
-            Notification(
-                user_id=record.user_id,
-                type="comment",
-                title=f"{current_user.display_name} commented on your P&L",
-                body=body_text[:140],
-                href=f"/u/{current_user.username}",
-            )
+        notif_obj = Notification(
+            user_id=record.user_id,
+            type="comment",
+            title=f"{current_user.display_name} commented on your P&L",
+            body=body_text[:140],
+            href=f"/u/{current_user.username}",
         )
+        db.add(notif_obj)
 
     await db.commit()
     await db.refresh(comment)
+    if notif_obj is not None:
+        await send_fcm_data(
+            db,
+            [record.user_id],
+            {
+                "type": "social",
+                "notif_id": str(notif_obj.notification_id),
+                "title": notif_obj.title,
+                "body": notif_obj.body,
+                "href": notif_obj.href or "",
+            },
+        )
+        await db.commit()
 
     return PostCommentOut(
         comment_id=comment.comment_id,
@@ -234,3 +249,50 @@ async def user_presence(username: str, db: DbSession) -> dict[str, object]:
         "is_online": is_on,
         "last_seen_at": last_seen.isoformat() if last_seen else None,
     }
+
+
+class DeviceTokenIn(BaseModel):
+    fcm_token: str = Field(min_length=16, max_length=512)
+    platform: str = Field(default="android", max_length=16)
+
+
+@router.post("/device-tokens")
+async def register_device_token(
+    payload: DeviceTokenIn,
+    db: DbSession,
+    current_user: CurrentUser,
+) -> dict[str, bool]:
+    """Register or reassign an FCM device token for the signed-in user."""
+    existing = await db.scalar(
+        select(DeviceToken).where(DeviceToken.fcm_token == payload.fcm_token)
+    )
+    if existing is not None:
+        existing.user_id = current_user.user_id
+        existing.platform = payload.platform or "android"
+    else:
+        db.add(
+            DeviceToken(
+                user_id=current_user.user_id,
+                fcm_token=payload.fcm_token,
+                platform=payload.platform or "android",
+            )
+        )
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/device-tokens")
+async def unregister_device_token(
+    db: DbSession,
+    current_user: CurrentUser,
+    fcm_token: str = Query(..., min_length=16, max_length=512),
+) -> dict[str, bool]:
+    """Remove an FCM device token on sign-out."""
+    await db.execute(
+        delete(DeviceToken).where(
+            DeviceToken.fcm_token == fcm_token,
+            DeviceToken.user_id == current_user.user_id,
+        )
+    )
+    await db.commit()
+    return {"ok": True}

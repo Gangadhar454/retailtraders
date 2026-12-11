@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import CurrentUser, DbSession, user_by_username
 from app.core.database import AsyncSessionLocal
 from app.core.security import decode_token
+from app.services.fcm import send_fcm_data
 from app.models import (
     Conversation,
     ConversationMember,
@@ -894,6 +895,34 @@ async def send_message_to_conversation(
         targets,
         {"type": "new_message", "conversation_id": str(conv.conversation_id), "message": out.model_dump(mode="json")},
     )
+    fcm_recipients = [t for t in targets if t != current_user.user_id]
+    if fcm_recipients:
+        preview = (
+            f"📷 {msg.body}".strip()
+            if msg.message_type == "image"
+            else f"🎥 {msg.body}".strip()
+            if msg.message_type == "video"
+            else "📊 Shared Verified P&L"
+            if msg.message_type == "pnl"
+            else (msg.body or "New message")
+        )
+        sender_label = (
+            f"{current_user.display_name or current_user.username} in {conv.name}"
+            if conv.type == "group" and conv.name
+            else (current_user.display_name or current_user.username)
+        )
+        await send_fcm_data(
+            db,
+            fcm_recipients,
+            {
+                "type": "chat",
+                "sender_name": sender_label,
+                "body": preview[:140],
+                "conversation_id": str(conv.conversation_id),
+                "message_id": str(msg.message_id),
+            },
+        )
+        await db.commit()
     return out
 
 
@@ -1064,6 +1093,28 @@ async def send_message_to_user(
         [current_user.user_id, peer.user_id],
         {"type": "new_message", "conversation_id": str(conv.conversation_id), "message": out.model_dump(mode="json")},
     )
+    if peer.user_id != current_user.user_id:
+        preview = (
+            f"📷 {msg.body}".strip()
+            if msg.message_type == "image"
+            else f"🎥 {msg.body}".strip()
+            if msg.message_type == "video"
+            else "📊 Shared Verified P&L"
+            if msg.message_type == "pnl"
+            else (msg.body or "New message")
+        )
+        await send_fcm_data(
+            db,
+            [peer.user_id],
+            {
+                "type": "chat",
+                "sender_name": current_user.display_name or current_user.username,
+                "body": preview[:140],
+                "conversation_id": str(conv.conversation_id),
+                "message_id": str(msg.message_id),
+            },
+        )
+        await db.commit()
     return out
 
 

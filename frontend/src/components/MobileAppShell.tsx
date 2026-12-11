@@ -29,6 +29,7 @@ import { type ChatWsEvent, useChatSocket } from "@/lib/useChatSocket";
 type AppTab = "pulse" | "chats" | "communities" | "publish";
 
 interface NativeAndroidBridge {
+  syncAuthToken?: (authToken: string) => void;
   showChatNotification?: (
     title: string,
     body: string,
@@ -288,13 +289,22 @@ export function MobileAppShell() {
 
   useEffect(() => {
     if (authLoading) return;
+    const syncNativeToken = () => {
+      if (typeof window === "undefined") return;
+      const win = window as unknown as { NetPnLAndroid?: NativeAndroidBridge };
+      const token = isAuthenticated ? (getAccessToken() || "") : "";
+      win.NetPnLAndroid?.syncAuthToken?.(token);
+    };
+    syncNativeToken();
     const t = setTimeout(() => {
       void syncUnread(false);
     }, 0);
     const id = setInterval(() => {
+      syncNativeToken();
       void syncUnread(true);
     }, 10_000);
     const onResume = () => {
+      syncNativeToken();
       if (typeof document === "undefined" || !document.hidden) {
         void syncUnread(true);
       }
@@ -307,7 +317,7 @@ export function MobileAppShell() {
       window.removeEventListener("netpnl-app-resume", onResume);
       document.removeEventListener("visibilitychange", onResume);
     };
-  }, [authLoading, syncUnread]);
+  }, [authLoading, isAuthenticated, syncUnread]);
 
   // Real-time WebSocket listener for instant WhatsApp-style notifications ("new_message" / "messages_read")
   const handleWsEvent = useCallback(

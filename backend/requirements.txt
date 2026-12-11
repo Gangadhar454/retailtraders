@@ -18,3 +18,4 @@ python-multipart==0.0.20
 psycopg2-binary==2.9.10
 redis==5.2.1
 boto3==1.35.90
+firebase-admin==6.6.0

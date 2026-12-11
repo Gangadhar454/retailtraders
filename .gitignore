@@ -3,6 +3,9 @@
 .env.local
 .env.*.local
 !.env.example
+firebase-service-account.json
+*firebase-adminsdk*.json
+mobile/android/app/google-services.json
 
 # --- Python -----------------------------------------------------------------
 __pycache__/

@@ -605,3 +605,23 @@ class Notification(Base):
     )
 
     user: Mapped[User] = relationship("User")
+
+
+class DeviceToken(Base):
+    """FCM device tokens for native mobile push notifications."""
+
+    __tablename__ = "device_tokens"
+
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    fcm_token: Mapped[str] = mapped_column(String(512), unique=True, index=True)
+    platform: Mapped[str] = mapped_column(String(16), default="android")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    user: Mapped[User] = relationship("User")

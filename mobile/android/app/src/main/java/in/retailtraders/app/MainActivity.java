@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -32,6 +33,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.google.firebase.messaging.FirebaseMessaging;
 
 public class MainActivity extends BridgeActivity {
 
@@ -43,7 +45,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Keep WebView safely below the Android status bar & above system nav bar (Android 10-15+)
+        // Keep WebView safely below the Android status bar & resize above IME keyboard
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         getWindow().setStatusBarColor(Color.parseColor("#0B1F44"));
         getWindow().setNavigationBarColor(Color.parseColor("#0B1F44"));
@@ -65,8 +67,9 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
-        createNotificationChannels();
+        createNotificationChannels(this);
         requestNotificationPermissionIfNeeded();
+        refreshAndStoreFcmToken();
 
         // Handle hardware back button inside WebView history before closing the app
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -113,9 +116,27 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void createNotificationChannels() {
+    private void refreshAndStoreFcmToken() {
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                if (!task.isSuccessful()) return;
+                String fcmToken = task.getResult();
+                if (fcmToken == null || fcmToken.isEmpty()) return;
+                SharedPreferences prefs = getSharedPreferences(
+                        NetPnlFirebaseMessagingService.PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit().putString(NetPnlFirebaseMessagingService.KEY_FCM_TOKEN, fcmToken).apply();
+                String authToken = prefs.getString(NetPnlFirebaseMessagingService.KEY_AUTH_TOKEN, "");
+                if (authToken != null && !authToken.isEmpty()) {
+                    NetPnlFirebaseMessagingService.registerTokenWithBackend(authToken, fcmToken);
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void createNotificationChannels(Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager nm = getSystemService(NotificationManager.class);
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
             if (nm == null) return;
 
             NotificationChannel chatChannel = new NotificationChannel(
@@ -157,39 +178,60 @@ public class MainActivity extends BridgeActivity {
 
     private class NetPnlNotificationBridge {
         @JavascriptInterface
+        public void syncAuthToken(String authToken) {
+            SharedPreferences prefs = getSharedPreferences(
+                    NetPnlFirebaseMessagingService.PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putString(
+                    NetPnlFirebaseMessagingService.KEY_AUTH_TOKEN,
+                    authToken != null ? authToken : ""
+            ).apply();
+            if (authToken != null && !authToken.isEmpty()) {
+                String fcmToken = prefs.getString(NetPnlFirebaseMessagingService.KEY_FCM_TOKEN, "");
+                if (fcmToken != null && !fcmToken.isEmpty()) {
+                    NetPnlFirebaseMessagingService.registerTokenWithBackend(authToken, fcmToken);
+                } else {
+                    refreshAndStoreFcmToken();
+                }
+            }
+        }
+
+        @JavascriptInterface
         public void showChatNotification(String title, String body, String conversationId, String authToken) {
-            runOnUiThread(() -> postWhatsAppChatNotification(title, body, conversationId, authToken));
+            runOnUiThread(() -> postWhatsAppChatNotification(
+                    MainActivity.this, title, body, conversationId, authToken));
         }
 
         @JavascriptInterface
         public void showSocialNotification(String notifKey, String title, String body) {
-            runOnUiThread(() -> postSocialNotification(notifKey, title, body));
+            runOnUiThread(() -> postSocialNotification(
+                    MainActivity.this, notifKey, title, body));
         }
     }
 
-    private boolean hasNotificationPermission() {
+    private static boolean hasNotificationPermission(Context context) {
         return Build.VERSION.SDK_INT < 33
-                || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
-    private PendingIntent createLaunchPendingIntent(int requestCode) {
-        Intent intent = new Intent(this, MainActivity.class);
+    private static PendingIntent createLaunchPendingIntent(Context context, int requestCode) {
+        Intent intent = new Intent(context, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        return PendingIntent.getActivity(this, requestCode, intent, flags);
+        return PendingIntent.getActivity(context, requestCode, intent, flags);
     }
 
-    private void postWhatsAppChatNotification(
+    public static void postWhatsAppChatNotification(
+            Context context,
             String senderName,
             String messageText,
             String conversationId,
             String authToken
     ) {
-        if (!hasNotificationPermission()) return;
+        if (!hasNotificationPermission(context)) return;
 
         String safeSender = (senderName != null && !senderName.isEmpty()) ? senderName : "Trader";
         String safeBody = (messageText != null && !messageText.isEmpty()) ? messageText : "New message";
@@ -205,7 +247,7 @@ public class MainActivity extends BridgeActivity {
         NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me)
                 .addMessage(safeBody, System.currentTimeMillis(), sender);
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHAT_CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHAT_CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setStyle(style)
                 .setColor(Color.parseColor("#1D63ED"))
@@ -213,9 +255,8 @@ public class MainActivity extends BridgeActivity {
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
-                .setContentIntent(createLaunchPendingIntent(notifId));
+                .setContentIntent(createLaunchPendingIntent(context, notifId));
 
-        // Add WhatsApp-style Reply & Mark as Read actions when we have a real conversationId + authToken
         if (conversationId != null && !conversationId.isEmpty()
                 && authToken != null && !authToken.isEmpty()) {
             int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -227,18 +268,17 @@ public class MainActivity extends BridgeActivity {
                 immutableFlags |= PendingIntent.FLAG_IMMUTABLE;
             }
 
-            // Inline Reply action
             RemoteInput remoteInput = new RemoteInput.Builder(NotificationActionReceiver.KEY_TEXT_REPLY)
                     .setLabel("Reply to " + safeSender)
                     .build();
-            Intent replyIntent = new Intent(this, NotificationActionReceiver.class);
+            Intent replyIntent = new Intent(context, NotificationActionReceiver.class);
             replyIntent.setAction(NotificationActionReceiver.ACTION_REPLY);
             replyIntent.putExtra(NotificationActionReceiver.EXTRA_CONVERSATION_ID, safeConvId);
             replyIntent.putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId);
             replyIntent.putExtra(NotificationActionReceiver.EXTRA_AUTH_TOKEN, authToken);
             replyIntent.putExtra(NotificationActionReceiver.EXTRA_SENDER_NAME, safeSender);
             PendingIntent replyPending = PendingIntent.getBroadcast(
-                    this, notifId * 10 + 1, replyIntent, mutableFlags);
+                    context, notifId * 10 + 1, replyIntent, mutableFlags);
             NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
                     R.mipmap.ic_launcher, "Reply", replyPending)
                     .addRemoteInput(remoteInput)
@@ -246,33 +286,32 @@ public class MainActivity extends BridgeActivity {
                     .build();
             builder.addAction(replyAction);
 
-            // Mark as Read action
-            Intent readIntent = new Intent(this, NotificationActionReceiver.class);
+            Intent readIntent = new Intent(context, NotificationActionReceiver.class);
             readIntent.setAction(NotificationActionReceiver.ACTION_MARK_READ);
             readIntent.putExtra(NotificationActionReceiver.EXTRA_CONVERSATION_ID, safeConvId);
             readIntent.putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notifId);
             readIntent.putExtra(NotificationActionReceiver.EXTRA_AUTH_TOKEN, authToken);
             PendingIntent readPending = PendingIntent.getBroadcast(
-                    this, notifId * 10 + 2, readIntent, immutableFlags);
+                    context, notifId * 10 + 2, readIntent, immutableFlags);
             NotificationCompat.Action readAction = new NotificationCompat.Action.Builder(
                     R.mipmap.ic_launcher, "Mark as read", readPending)
                     .build();
             builder.addAction(readAction);
         }
 
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.notify(notifId, builder.build());
         }
     }
 
-    private void postSocialNotification(String notifKey, String title, String body) {
-        if (!hasNotificationPermission()) return;
+    public static void postSocialNotification(Context context, String notifKey, String title, String body) {
+        if (!hasNotificationPermission(context)) return;
 
         int notifId = notifKey != null ? Math.abs(notifKey.hashCode()) : (int) (System.currentTimeMillis() & 0x7fffffff);
         if (notifId == 0) notifId = 202;
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, SOCIAL_CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, SOCIAL_CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(title != null && !title.isEmpty() ? title : "NetPnL")
                 .setContentText(body != null ? body : "New activity")
@@ -282,9 +321,9 @@ public class MainActivity extends BridgeActivity {
                 .setCategory(NotificationCompat.CATEGORY_SOCIAL)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
-                .setContentIntent(createLaunchPendingIntent(notifId));
+                .setContentIntent(createLaunchPendingIntent(context, notifId));
 
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.notify(notifId, builder.build());
         }

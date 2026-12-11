@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     # --- Google OAuth -----------------------------------------------------
     google_client_id: str = "329472900840-e86f17v1scnkckhj35v91gufboir97f3.apps.googleusercontent.com"
 
+    # --- Firebase Cloud Messaging (FCM) -----------------------------------
+    firebase_credentials_file: str = ""
+
     # --- Public site metadata --------------------------------------------
     public_site_url: str = "http://localhost:3000"
     # Where this API is reachable from a browser (used for mock broker consent).

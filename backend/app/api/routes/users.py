@@ -8,7 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession, OptionalUser
-from app.models import LinkedBroker, PnLRecord, User
+from app.models import LinkedBroker, Notification, PnLRecord, User
+from app.services.fcm import send_fcm_data
 from app.schemas import (
     DonateEligibility,
     FollowListResponse,
@@ -194,6 +195,28 @@ async def follow_user_route(
     is_following_val, followers_cnt, following_cnt = await follow_user(
         db, follower_id=current_user.user_id, following_id=target.user_id
     )
+    if is_following_val:
+        notif = Notification(
+            user_id=target.user_id,
+            type="follow",
+            title="New Follower",
+            body=f"{current_user.display_name} started following you",
+            href=f"/u/{current_user.username}",
+        )
+        db.add(notif)
+        await db.commit()
+        await send_fcm_data(
+            db,
+            [target.user_id],
+            {
+                "type": "social",
+                "notif_id": str(notif.notification_id),
+                "title": notif.title,
+                "body": notif.body,
+                "href": notif.href or "",
+            },
+        )
+        await db.commit()
     return FollowStatusResponse(
         is_following=is_following_val,
         followers_count=followers_cnt,
