@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Retail traders</string>
+    <string name="title_activity_main">Retail traders</string>
+    <string name="package_name">in.retailtraders.app</string>
+    <string name="custom_url_scheme">in.retailtraders.app</string>
+</resources>

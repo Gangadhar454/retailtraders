@@ -44,7 +44,13 @@ function friendly(message: string): string {
 }
 
 function resolveReturnUrl(broker: string): string {
-  const fallback = `/publish?broker=${broker}`;
+  const isMobileApp =
+    typeof window !== "undefined" &&
+    (window.sessionStorage.getItem("netpnl_mobile_app") === "1" ||
+      Boolean((window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid));
+  const fallback = isMobileApp
+    ? `/app?tab=publish&broker=${encodeURIComponent(broker)}`
+    : `/publish?broker=${broker}`;
   try {
     const raw = window.sessionStorage.getItem("netpnl.broker_return_context");
     if (!raw) return fallback;
@@ -53,6 +59,9 @@ function resolveReturnUrl(broker: string): string {
       conversationId?: string;
       broker?: string;
     };
+    if (ctx.path === "/app") {
+      return `/app?tab=publish&broker=${encodeURIComponent(ctx.broker || broker)}`;
+    }
     if (ctx.path && ctx.conversationId) {
       return `${ctx.path}?conv=${encodeURIComponent(ctx.conversationId)}&broker=${encodeURIComponent(ctx.broker || broker)}`;
     }

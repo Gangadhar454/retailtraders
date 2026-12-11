@@ -196,8 +196,32 @@ export function Nav() {
     }
   }
 
+  const inMobileApp =
+    typeof window !== "undefined" &&
+    (window.sessionStorage.getItem("netpnl_mobile_app") === "1" ||
+      Boolean((window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid));
+
   if (pathname?.startsWith("/app")) {
     return null;
+  }
+
+  if (inMobileApp) {
+    return (
+      <header className="sticky top-0 z-50 bg-[#0B1F44] pt-[max(0.45rem,env(safe-area-inset-top))] text-white shadow-sm">
+        <div className="flex h-13 items-center justify-between px-4">
+          <Link
+            href="/app"
+            className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-[13px] font-semibold text-white active:scale-95 transition"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="h-4 w-4">
+              <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Back to Retail traders
+          </Link>
+          <span className="text-[13px] font-bold text-blue-200">Retail traders</span>
+        </div>
+      </header>
+    );
   }
 
   return (

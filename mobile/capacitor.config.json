@@ -1,13 +1,21 @@
 {
   "appId": "in.retailtraders.app",
-  "appName": "NetPnL",
+  "appName": "Retail traders",
   "webDir": "www",
   "server": {
     "url": "https://retailtraders.in/app",
     "cleartext": false,
     "allowNavigation": [
       "retailtraders.in",
-      "*.retailtraders.in"
+      "*.retailtraders.in",
+      "api.upstox.com",
+      "login.upstox.com",
+      "*.upstox.com",
+      "smartapi.angelone.in",
+      "*.angelone.in",
+      "*.angelbroking.com",
+      "kite.zerodha.com",
+      "*.zerodha.com"
     ]
   },
   "android": {

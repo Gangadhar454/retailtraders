@@ -15,18 +15,22 @@ import {
   messagesApi,
   publicApi,
   socialApi,
+  userApi,
 } from "@/lib/api";
 import { avatarInk, avatarTint, formatSignedCompact, initials } from "@/lib/format";
 import type {
   CommunityItem,
   DirectMessage,
   LeaderboardEntry,
+  LinkedBroker,
   PublicUser,
   Sentiment,
 } from "@/lib/types";
 import { type ChatWsEvent, useChatSocket } from "@/lib/useChatSocket";
 
 type AppTab = "pulse" | "chats" | "communities" | "publish";
+
+const CACHE_KEY = "netpnl_app_cache_v1";
 
 interface NativeAndroidBridge {
   syncAuthToken?: (authToken: string) => void;
@@ -165,15 +169,74 @@ export function MobileAppShell() {
 
   // Communities tab state
   const [communities, setCommunities] = useState<CommunityItem[]>([]);
-  const [commLoading, setCommLoading] = useState(false);
+  const [commLoading, setCommLoading] = useState(true);
   const [commSearch, setCommSearch] = useState("");
   const [joiningId, setJoiningId] = useState<string | null>(null);
 
   // Pulse / Feed tab state
   const [feedItems, setFeedItems] = useState<LeaderboardEntry[]>([]);
-  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedLoading, setFeedLoading] = useState(true);
   const [feedSort, setFeedSort] = useState<"recent" | "best" | "worst">("recent");
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+
+  // In-app Publish & Broker Sync state
+  const [linkedBrokers, setLinkedBrokers] = useState<LinkedBroker[]>([]);
+  const [brokerBusy, setBrokerBusy] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [publishNotice, setPublishNotice] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  // Mark mobile app mode, hydrate cached data immediately, and honor ?tab=
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = setTimeout(() => {
+      try {
+        window.sessionStorage.setItem("netpnl_mobile_app", "1");
+        const rawCache = window.sessionStorage.getItem(CACHE_KEY);
+        if (rawCache) {
+          const parsed = JSON.parse(rawCache) as {
+            sentiment?: Sentiment;
+            feedItems?: LeaderboardEntry[];
+            communities?: CommunityItem[];
+          };
+          if (parsed.sentiment) {
+            setSentiment(parsed.sentiment);
+            setSentimentLoading(false);
+          }
+          if (parsed.feedItems && parsed.feedItems.length > 0) {
+            setFeedItems(parsed.feedItems);
+            setFeedLoading(false);
+          }
+          if (parsed.communities && parsed.communities.length > 0) {
+            setCommunities(parsed.communities);
+            setCommLoading(false);
+          }
+        }
+        const sp = new URLSearchParams(window.location.search);
+        const tabParam = sp.get("tab");
+        if (
+          tabParam === "pulse" ||
+          tabParam === "chats" ||
+          tabParam === "communities" ||
+          tabParam === "publish"
+        ) {
+          setActiveTab(tabParam);
+        }
+        const brokerParam = sp.get("broker");
+        if (brokerParam) {
+          setPublishNotice({
+            tone: "success",
+            text: `${brokerParam.replace("_", " ").toUpperCase()} connected! Tap "Sync & Publish Today's P&L" below.`,
+          });
+        }
+      } catch {
+        // Ignore storage/URL errors
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   // Request permission & create notification channel on Capacitor fallback
   useEffect(() => {
@@ -197,28 +260,123 @@ export function MobileAppShell() {
     }
   }, []);
 
-  // Live production sentiment polling
+  // Parallel prefetch of Sentiment + Feed + Communities on mount for instant tab switches
   useEffect(() => {
     let cancelled = false;
-    const run = async () => {
+    const prefetchAll = async () => {
+      const [sentRes, feedRes, commRes] = await Promise.allSettled([
+        publicApi.sentiment(),
+        publicApi.leaderboard({ scope: "today", sort: "recent", verifiedOnly: false }),
+        communitiesApi.list(),
+      ]);
+      if (cancelled) return;
+
+      const nextCache: {
+        sentiment?: Sentiment;
+        feedItems?: LeaderboardEntry[];
+        communities?: CommunityItem[];
+      } = {};
+
+      if (sentRes.status === "fulfilled") {
+        setSentiment(sentRes.value);
+        nextCache.sentiment = sentRes.value;
+      }
+      setSentimentLoading(false);
+
+      if (feedRes.status === "fulfilled") {
+        const entries = feedRes.value.entries ?? [];
+        setFeedItems(entries);
+        nextCache.feedItems = entries;
+      }
+      setFeedLoading(false);
+
+      if (commRes.status === "fulfilled") {
+        setCommunities(commRes.value);
+        nextCache.communities = commRes.value;
+      }
+      setCommLoading(false);
+
       try {
-        const data = await publicApi.sentiment();
-        if (!cancelled) setSentiment(data);
+        window.sessionStorage.setItem(CACHE_KEY, JSON.stringify(nextCache));
       } catch {
-        // Keep last known sentiment
-      } finally {
-        if (!cancelled) setSentimentLoading(false);
+        // Ignore storage errors
       }
     };
-    void run();
-    const id = setInterval(() => void run(), 30_000);
+
+    void prefetchAll();
+    const id = setInterval(() => {
+      void publicApi
+        .sentiment()
+        .then((data) => {
+          if (!cancelled) setSentiment(data);
+        })
+        .catch(() => {});
+    }, 30_000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
   }, []);
 
-  // Poll unread chat count + social notifications (zero generic fallback!)
+  // Refresh feed silently when sort/filter changes (keep existing items visible!)
+  useEffect(() => {
+    let cancelled = false;
+    publicApi
+      .leaderboard({
+        scope: "today",
+        sort: feedSort,
+        verifiedOnly,
+      })
+      .then((data) => {
+        if (!cancelled) {
+          setFeedItems(data.entries ?? []);
+          setFeedLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFeedLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [feedSort, verifiedOnly]);
+
+  // Refresh communities when auth settles so is_member is accurate
+  useEffect(() => {
+    if (authLoading) return;
+    let cancelled = false;
+    communitiesApi
+      .list()
+      .then((data) => {
+        if (!cancelled) {
+          setCommunities(data);
+          setCommLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCommLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, isAuthenticated]);
+
+  // Load linked brokers when Publish tab is opened
+  useEffect(() => {
+    if (!isAuthenticated || activeTab !== "publish") return;
+    let cancelled = false;
+    userApi
+      .brokers()
+      .then((list) => {
+        if (!cancelled) setLinkedBrokers(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, activeTab]);
+
+  // Poll unread chat count + social notifications + sync FCM auth token
   const syncUnread = useCallback(
     async (notifyOnIncrease = false) => {
       if (!isAuthenticated) {
@@ -235,7 +393,6 @@ export function MobileAppShell() {
           prevUnreadRef.current !== null &&
           nextCount > prevUnreadRef.current
         ) {
-          // Fetch real conversation details so we show actual sender + message, never generic text
           const convRes = await messagesApi.conversations().catch(() => null);
           const convs = convRes?.conversations ?? [];
           for (const c of convs) {
@@ -246,7 +403,10 @@ export function MobileAppShell() {
                 const senderLabel =
                   c.type === "group"
                     ? `${c.last_sender_name || "Member"} in ${c.name || "Group"}`
-                    : c.peer?.display_name || c.peer?.username || c.last_sender_name || "Trader";
+                    : c.peer?.display_name ||
+                      c.peer?.username ||
+                      c.last_sender_name ||
+                      "Trader";
                 triggerWhatsAppChatNotification(
                   senderLabel,
                   c.last_message.slice(0, 140),
@@ -262,7 +422,6 @@ export function MobileAppShell() {
         // Ignore transient errors
       }
 
-      // Also check real social notifications ("Swapna started following you", comments, mentions)
       try {
         const notifRes = await socialApi.notifications(15);
         const items = notifRes.items ?? [];
@@ -274,7 +433,7 @@ export function MobileAppShell() {
               seenNotifIdsRef.current.add(n.notification_id);
               triggerSocialNotification(
                 n.notification_id,
-                n.title || "NetPnL",
+                n.title || "Retail traders",
                 n.body || "New activity",
               );
             }
@@ -292,7 +451,7 @@ export function MobileAppShell() {
     const syncNativeToken = () => {
       if (typeof window === "undefined") return;
       const win = window as unknown as { NetPnLAndroid?: NativeAndroidBridge };
-      const token = isAuthenticated ? (getAccessToken() || "") : "";
+      const token = isAuthenticated ? getAccessToken() || "" : "";
       win.NetPnLAndroid?.syncAuthToken?.(token);
     };
     syncNativeToken();
@@ -319,7 +478,7 @@ export function MobileAppShell() {
     };
   }, [authLoading, isAuthenticated, syncUnread]);
 
-  // Real-time WebSocket listener for instant WhatsApp-style notifications ("new_message" / "messages_read")
+  // Real-time WebSocket listener for instant WhatsApp-style notifications
   const handleWsEvent = useCallback(
     (event: ChatWsEvent) => {
       if (event.type === "new_message" && event.message) {
@@ -374,7 +533,6 @@ export function MobileAppShell() {
     },
   });
 
-  // Auto-dismiss in-app notification banner after 4s
   useEffect(() => {
     if (!incomingBanner) return;
     const t = setTimeout(() => setIncomingBanner(null), 4000);
@@ -416,56 +574,6 @@ export function MobileAppShell() {
     };
   }, [traderQuery, user?.username]);
 
-  // Load communities when Communities tab is active
-  useEffect(() => {
-    if (activeTab !== "communities" || authLoading) return;
-    let cancelled = false;
-    const t = setTimeout(() => {
-      if (!cancelled) setCommLoading(true);
-    }, 0);
-    communitiesApi
-      .list()
-      .then((data) => {
-        if (!cancelled) setCommunities(data);
-      })
-      .catch(() => {})
-      .finally(() => {
-        clearTimeout(t);
-        if (!cancelled) setCommLoading(false);
-      });
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [activeTab, authLoading, isAuthenticated]);
-
-  // Load live P&L feed when Pulse tab is active
-  useEffect(() => {
-    if (activeTab !== "pulse") return;
-    let cancelled = false;
-    const t = setTimeout(() => {
-      if (!cancelled) setFeedLoading(true);
-    }, 0);
-    publicApi
-      .leaderboard({
-        scope: "today",
-        sort: feedSort,
-        verifiedOnly,
-      })
-      .then((data) => {
-        if (!cancelled) setFeedItems(data.entries ?? []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        clearTimeout(t);
-        if (!cancelled) setFeedLoading(false);
-      });
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [activeTab, feedSort, verifiedOnly]);
-
   const handleJoinCommunity = async (communityId: string) => {
     if (!isAuthenticated) return;
     hapticTap(10);
@@ -483,6 +591,50 @@ export function MobileAppShell() {
       // Ignore
     } finally {
       setJoiningId(null);
+    }
+  };
+
+  const handleConnectBroker = async (broker: "upstox" | "angel_one") => {
+    hapticTap(10);
+    setBrokerBusy(broker);
+    setPublishNotice(null);
+    try {
+      window.sessionStorage.setItem(
+        "netpnl.broker_return_context",
+        JSON.stringify({ path: "/app", broker }),
+      );
+      const res = await userApi.brokerAuthorizeUrl(broker);
+      window.location.assign(res.authorization_url);
+    } catch (err) {
+      setPublishNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not start broker connection.",
+      });
+      setBrokerBusy(null);
+    }
+  };
+
+  const handleSyncPnl = async (broker?: string) => {
+    hapticTap(10);
+    setSyncBusy(true);
+    setPublishNotice(null);
+    try {
+      const res = await userApi.syncPnl(broker);
+      const pnlVal = res.record?.net_pnl ?? 0;
+      setPublishNotice({
+        tone: "success",
+        text: `Published verified P&L: ${formatSignedCompact(pnlVal)} (${res.record?.trade_count ?? 0} trades).`,
+      });
+    } catch (err) {
+      setPublishNotice({
+        tone: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not fetch today's P&L. Please reconnect your broker.",
+      });
+    } finally {
+      setSyncBusy(false);
     }
   };
 
@@ -553,8 +705,8 @@ export function MobileAppShell() {
                   </svg>
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="text-[18px] font-bold tracking-tight">
-                    Net<span className="text-[#60A5FA]">PnL</span>
+                  <span className="text-[17px] font-bold tracking-tight">
+                    Retail <span className="text-[#60A5FA]">traders</span>
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -646,10 +798,9 @@ export function MobileAppShell() {
 
       {/* Main Content Area */}
       <div className="relative flex-1 overflow-hidden">
-        {/* TAB 1: PULSE (50ms Trust Hero + Story Strip + Spacious Feed Cards) */}
+        {/* TAB 1: PULSE */}
         {activeTab === "pulse" && (
           <div className="h-full overflow-y-auto px-4 py-4 space-y-4">
-            {/* Hero Market Pulse Card */}
             <section className="rounded-3xl bg-gradient-to-br from-[#0B1F44] via-[#102957] to-[#163D7A] p-5 text-white shadow-lg">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-200/85">
@@ -689,7 +840,6 @@ export function MobileAppShell() {
                     </span>
                   </div>
 
-                  {/* Profitable % Progress Bar */}
                   <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/15">
                     <div
                       className="h-full rounded-full bg-emerald-400 transition-all duration-500"
@@ -697,7 +847,6 @@ export function MobileAppShell() {
                     />
                   </div>
 
-                  {/* 3 Clean Stat Tiles */}
                   <div className="mt-4 grid grid-cols-3 gap-2">
                     <div className="rounded-2xl bg-white/10 p-2.5">
                       <span className="block text-[10px] text-blue-200/80">Verified P&amp;L</span>
@@ -732,7 +881,6 @@ export function MobileAppShell() {
               )}
             </section>
 
-            {/* Quick Trader Stories Strip (Tap to Message Immediately) */}
             {storyTraders.length > 0 && (
               <div>
                 <div className="mb-2 flex items-center justify-between px-0.5">
@@ -791,7 +939,6 @@ export function MobileAppShell() {
               </div>
             )}
 
-            {/* Filter Chips */}
             <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
               {(
                 [
@@ -832,8 +979,7 @@ export function MobileAppShell() {
               </button>
             </div>
 
-            {/* Spacious Live Trader Feed with Skeleton Loaders */}
-            {feedLoading ? (
+            {feedLoading && feedItems.length === 0 ? (
               <div className="space-y-3 pb-4">
                 {[1, 2, 3].map((n) => (
                   <div
@@ -960,89 +1106,92 @@ export function MobileAppShell() {
           </div>
         )}
 
-        {/* TAB 2: TRADER CHATS (Full-screen WhatsApp/Telegram Style + Thumb-Zone + FAB) */}
-        {activeTab === "chats" && (
-          <div className="relative flex h-full flex-col overflow-hidden bg-surface">
-            {authLoading ? (
-              <div className="space-y-3 p-4 animate-pulse">
-                {[1, 2, 3, 4].map((n) => (
-                  <div key={n} className="flex items-center gap-3">
-                    <div className="h-12 w-12 rounded-full bg-surface-alt" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-4 w-36 rounded bg-surface-alt" />
-                      <div className="h-3 w-48 rounded bg-surface-alt" />
-                    </div>
+        {/* TAB 2: TRADER CHATS (Kept mounted for 0ms instant switching!) */}
+        <div
+          className={
+            activeTab === "chats"
+              ? "relative flex h-full flex-col overflow-hidden bg-surface"
+              : "hidden"
+          }
+        >
+          {authLoading ? (
+            <div className="space-y-3 p-4 animate-pulse">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="flex items-center gap-3">
+                  <div className="h-12 w-12 rounded-full bg-surface-alt" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 w-36 rounded bg-surface-alt" />
+                    <div className="h-3 w-48 rounded bg-surface-alt" />
                   </div>
-                ))}
-              </div>
-            ) : isAuthenticated ? (
-              <>
-                <div className="flex-1 overflow-hidden">
-                  <MessagesPanel
-                    activeChatUsername={dmTarget}
-                    onSelectChat={setDmTarget}
-                    fullScreenMobile
-                    onThreadChange={setInChatThread}
-                  />
                 </div>
+              ))}
+            </div>
+          ) : isAuthenticated ? (
+            <>
+              <div className="flex-1 overflow-hidden">
+                <MessagesPanel
+                  activeChatUsername={dmTarget}
+                  onSelectChat={setDmTarget}
+                  fullScreenMobile
+                  onThreadChange={setInChatThread}
+                />
+              </div>
 
-                {/* WhatsApp-Style Bottom-Right + Floating Action Button (Thumb Zone) */}
-                {!inChatThread && (
-                  <button
-                    type="button"
-                    aria-label="Start new trader chat"
-                    onClick={() => {
-                      hapticTap(10);
-                      setNewChatOpen(true);
-                    }}
-                    className="absolute bottom-4 right-4 z-20 grid h-14 w-14 place-items-center rounded-2xl bg-brand text-white shadow-xl active:scale-90 transition"
+              {!inChatThread && (
+                <button
+                  type="button"
+                  aria-label="Start new trader chat"
+                  onClick={() => {
+                    hapticTap(10);
+                    setNewChatOpen(true);
+                  }}
+                  className="absolute bottom-4 right-4 z-20 grid h-14 w-14 place-items-center rounded-2xl bg-brand text-white shadow-xl active:scale-90 transition"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-6 w-6">
+                    <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+                  </svg>
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+              <div className="w-full max-w-sm rounded-3xl border border-line bg-surface p-6 shadow-sm">
+                <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-brand-soft text-brand">
+                  <svg viewBox="0 0 24 24" fill="none" className="h-7 w-7">
+                    <path
+                      d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </div>
+                <h2 className="text-[18px] font-bold text-foreground">
+                  Trader Direct Chat
+                </h2>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">
+                  Sign in to chat 1-on-1 with verified traders, get real-time message alerts,
+                  and share P&amp;L cards.
+                </p>
+                <div className="mt-5 flex flex-col gap-2.5">
+                  <Link
+                    href="/login"
+                    className="btn-base btn-primary w-full rounded-xl py-3 text-[14px]"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="h-6 w-6">
-                      <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-                    </svg>
-                  </button>
-                )}
-              </>
-            ) : (
-              <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-                <div className="w-full max-w-sm rounded-3xl border border-line bg-surface p-6 shadow-sm">
-                  <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-brand-soft text-brand">
-                    <svg viewBox="0 0 24 24" fill="none" className="h-7 w-7">
-                      <path
-                        d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </div>
-                  <h2 className="text-[18px] font-bold text-foreground">
-                    Trader Direct Chat
-                  </h2>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">
-                    Sign in to chat 1-on-1 with verified traders, get real-time message alerts,
-                    and share P&amp;L cards.
-                  </p>
-                  <div className="mt-5 flex flex-col gap-2.5">
-                    <Link
-                      href="/login"
-                      className="btn-base btn-primary w-full rounded-xl py-3 text-[14px]"
-                    >
-                      Sign In to Chat
-                    </Link>
-                    <Link
-                      href="/register"
-                      className="btn-base w-full rounded-xl border border-line bg-surface-alt py-3 text-[13.5px] font-semibold text-foreground"
-                    >
-                      Create Free Account
-                    </Link>
-                  </div>
+                    Sign In to Chat
+                  </Link>
+                  <Link
+                    href="/register"
+                    className="btn-base w-full rounded-xl border border-line bg-surface-alt py-3 text-[13.5px] font-semibold text-foreground"
+                  >
+                    Create Free Account
+                  </Link>
                 </div>
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </div>
 
         {/* TAB 3: COMMUNITIES */}
         {activeTab === "communities" && (
@@ -1063,7 +1212,7 @@ export function MobileAppShell() {
               </Link>
             </div>
 
-            {commLoading ? (
+            {commLoading && communities.length === 0 ? (
               <div className="space-y-3 pb-4">
                 {[1, 2, 3].map((n) => (
                   <div
@@ -1144,55 +1293,97 @@ export function MobileAppShell() {
           </div>
         )}
 
-        {/* TAB 4: PUBLISH & ACCOUNT */}
+        {/* TAB 4: PUBLISH & BROKER SYNC (In-App — No Leaving to Browser!) */}
         {activeTab === "publish" && (
           <div className="h-full overflow-y-auto px-4 py-4 space-y-4">
-            <div className="rounded-3xl border border-line bg-surface p-5 shadow-xs">
-              <span className="badge border-brand/20 bg-brand-soft text-brand mb-2">
-                Broker OAuth Sync
-              </span>
-              <h2 className="text-[17px] font-bold text-foreground">
-                Publish Today&apos;s Verified P&amp;L
-              </h2>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">
-                Connect Upstox or Angel One with read-only permissions to fetch your
-                realised P&amp;L and earn the Verified badge across Chats &amp; Pulse.
-              </p>
-              <Link
-                href="/publish"
-                className="btn-base btn-primary mt-4 w-full rounded-2xl py-3 text-[14px]"
+            {publishNotice && (
+              <div
+                className={`rounded-2xl border px-4 py-3 text-[13px] font-medium ${
+                  publishNotice.tone === "success"
+                    ? "border-profit/30 bg-profit-soft text-profit"
+                    : "border-loss/30 bg-loss-soft text-loss"
+                }`}
               >
-                Open Broker Sync &amp; Publish →
-              </Link>
+                {publishNotice.text}
+              </div>
+            )}
+
+            <div className="rounded-3xl border border-line bg-surface p-5 shadow-xs space-y-4">
+              <div>
+                <span className="badge border-brand/20 bg-brand-soft text-brand mb-2">
+                  In-App Broker Sync
+                </span>
+                <h2 className="text-[17px] font-bold text-foreground">
+                  Publish Today&apos;s Verified P&amp;L
+                </h2>
+                <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">
+                  Connect Upstox or Angel One inside the app with read-only permissions and
+                  sync your realised P&amp;L with one tap.
+                </p>
+              </div>
+
+              {!isAuthenticated ? (
+                <Link
+                  href="/login"
+                  className="btn-base btn-primary w-full rounded-2xl py-3 text-[14px]"
+                >
+                  Sign In to Connect Broker
+                </Link>
+              ) : (
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={syncBusy}
+                    onClick={() => void handleSyncPnl()}
+                    className="btn-base btn-primary w-full rounded-2xl py-3 text-[14px] active:scale-95 transition disabled:opacity-60"
+                  >
+                    {syncBusy
+                      ? "Fetching from Broker..."
+                      : "Sync & Publish Today's P&L"}
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    {(["upstox", "angel_one"] as const).map((broker) => {
+                      const linked = linkedBrokers.find(
+                        (b) => b.broker_name.toLowerCase() === broker && b.is_active,
+                      );
+                      const label = broker === "upstox" ? "Upstox" : "Angel One";
+                      return (
+                        <button
+                          key={broker}
+                          type="button"
+                          disabled={brokerBusy === broker}
+                          onClick={() => void handleConnectBroker(broker)}
+                          className="rounded-2xl border border-line bg-surface-alt px-3 py-2.5 text-center text-[12.5px] font-semibold text-foreground active:scale-95 transition disabled:opacity-60"
+                        >
+                          {brokerBusy === broker
+                            ? "Opening..."
+                            : linked
+                              ? `✓ Reconnect ${label}`
+                              : `Connect ${label}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <Link
+                    href="/publish"
+                    className="block pt-1 text-center text-[12.5px] font-semibold text-brand hover:underline"
+                  >
+                    Manual Entry &amp; Past History →
+                  </Link>
+                </div>
+              )}
             </div>
 
             <div className="rounded-3xl border border-line bg-surface p-5 shadow-xs space-y-3">
               <h3 className="text-[15px] font-semibold text-foreground">
-                App Notifications &amp; Settings
+                Account &amp; UPI Tipping
               </h3>
               <p className="text-[12.5px] text-ink-soft">
-                Test your Android notification bar alert or configure your UPI VPA in Settings.
+                Configure your verified UPI VPA or manage your profile settings.
               </p>
               <div className="flex flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap(12);
-                    triggerWhatsAppChatNotification(
-                      "Swapna",
-                      "Hey! Did you book Nifty CE profits today?",
-                      "",
-                    );
-                    triggerSocialNotification(
-                      "test-follow",
-                      "New Follower",
-                      "Swapna started following you",
-                    );
-                  }}
-                  className="flex-1 rounded-2xl border border-brand bg-brand-soft py-2.5 text-[13px] font-semibold text-brand active:scale-95 transition"
-                >
-                  Test Notification
-                </button>
                 <Link
                   href="/settings"
                   className="flex-1 rounded-2xl border border-line bg-surface-alt py-2.5 text-center text-[13px] font-semibold text-foreground"
@@ -1307,7 +1498,7 @@ export function MobileAppShell() {
         )}
       </AnimatePresence>
 
-      {/* Native Mobile Bottom Navigation Bar (hidden when inside an open chat for full-screen WhatsApp feel) */}
+      {/* Native Mobile Bottom Navigation Bar */}
       {!hideShellChrome && (
         <nav className="shrink-0 grid grid-cols-4 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
           {(
