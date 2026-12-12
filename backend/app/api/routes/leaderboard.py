@@ -4,7 +4,7 @@ import time
 import uuid
 from datetime import datetime, date, time as dt_time, timedelta, timezone
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Header, Query, Response
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import selectinload
 
@@ -17,10 +17,11 @@ from app.schemas import (
     PublicUser,
     SentimentResponse,
 )
+from app.services.presence import _get_redis
 
-# Short-lived in-memory cache for expensive dashboard aggregate queries
+# Short-lived in-memory + Redis cache for expensive dashboard aggregate queries
 _DASHBOARD_CACHE: dict[str, tuple[float, object]] = {}
-_CACHE_TTL_SECONDS = 10.0
+_CACHE_TTL_SECONDS = 20.0
 
 
 def _cache_get(key: str):
@@ -32,6 +33,33 @@ def _cache_get(key: str):
 
 def _cache_set(key: str, value: object) -> None:
     _DASHBOARD_CACHE[key] = (time.monotonic(), value)
+
+
+async def _rcache_get(key: str, model_cls):
+    mem = _cache_get(key)
+    if mem is not None:
+        return mem
+    client = await _get_redis()
+    if client is not None:
+        try:
+            raw = await client.get(f"netpnl:cache:{key}")
+            if raw:
+                obj = model_cls.model_validate_json(raw)
+                _cache_set(key, obj)
+                return obj
+        except Exception:
+            pass
+    return None
+
+
+async def _rcache_set(key: str, value, ttl: int = 20) -> None:
+    _cache_set(key, value)
+    client = await _get_redis()
+    if client is not None:
+        try:
+            await client.set(f"netpnl:cache:{key}", value.model_dump_json(), ex=ttl)
+        except Exception:
+            pass
 from app.services.pnl_sync import calendar_day_for
 from app.services.reactions import (
     get_cumulative_reactions_for_users,
@@ -58,13 +86,18 @@ def _public(user: User) -> PublicUser:
 
 
 @router.get("/sentiment", response_model=SentimentResponse)
-async def sentiment(db: DbSession, day: date | None = Query(default=None)) -> SentimentResponse:
+async def sentiment(
+    response: Response,
+    db: DbSession,
+    day: date | None = Query(default=None),
+) -> SentimentResponse:
     """Aggregate the day's retail P&L into a single market-sentiment counter."""
     target = day or calendar_day_for()
+    response.headers["Cache-Control"] = "public, s-maxage=15, stale-while-revalidate=60"
     cache_key = f"sentiment:{target.isoformat()}"
-    cached = _cache_get(cache_key)
+    cached = await _rcache_get(cache_key, SentimentResponse)
     if cached is not None:
-        return cached  # type: ignore[return-value]
+        return cached
     # Lifetime community total — every published day, including dates
     # before the static "since Oct 25" label.
     since_launch_total = await db.scalar(
@@ -197,7 +230,7 @@ async def sentiment(db: DbSession, day: date | None = Query(default=None)) -> Se
         verified_delta_pct=verified_delta_pct,
         updated_at=datetime.now(timezone.utc),
     )
-    _cache_set(cache_key, res)
+    await _rcache_set(cache_key, res, ttl=20)
     return res
 
 
@@ -271,6 +304,7 @@ async def dashboard_summary(
 
 @router.get("/", response_model=LeaderboardResponse)
 async def leaderboard(
+    response: Response,
     db: DbSession,
     current_user: OptionalUser = None,
     day: date | None = Query(default=None),
@@ -282,6 +316,18 @@ async def leaderboard(
     offset: int = Query(default=0, ge=0),
     x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
 ) -> LeaderboardResponse:
+    target_for_cache = day or calendar_day_for()
+    is_public_cacheable = (
+        current_user is None and not following_only and not x_client_id
+    )
+    lb_cache_key = (
+        f"lb:{target_for_cache.isoformat()}:{scope}:{verified_only}:{sort}:{limit}:{offset}"
+    )
+    if is_public_cacheable:
+        response.headers["Cache-Control"] = "public, s-maxage=15, stale-while-revalidate=60"
+        cached_lb = await _rcache_get(lb_cache_key, LeaderboardResponse)
+        if cached_lb is not None:
+            return cached_lb
     followed_ids: list[uuid.UUID] | None = None
     if following_only:
         if current_user is None:
@@ -430,9 +476,12 @@ async def leaderboard(
                 )
             )
 
-        return LeaderboardResponse(
+        res_cum = LeaderboardResponse(
             entries=entries, total=int(total or 0), scope="cumulative"
         )
+        if is_public_cacheable:
+            await _rcache_set(lb_cache_key, res_cum, ttl=20)
+        return res_cum
 
     target = day or calendar_day_for()
 
@@ -531,6 +580,9 @@ async def leaderboard(
         )
     )
 
-    return LeaderboardResponse(
+    res_today = LeaderboardResponse(
         entries=entries, total=int(total or 0), scope=f"{target.isoformat()}"
     )
+    if is_public_cacheable:
+        await _rcache_set(lb_cache_key, res_today, ttl=20)
+    return res_today

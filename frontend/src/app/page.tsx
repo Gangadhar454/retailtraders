@@ -1,5 +1,5 @@
-import { Dashboard } from "@/components/Dashboard";
+import { ResponsiveHome } from "@/components/ResponsiveHome";
 
 export default function HomePage() {
-  return <Dashboard />;
+  return <ResponsiveHome />;
 }

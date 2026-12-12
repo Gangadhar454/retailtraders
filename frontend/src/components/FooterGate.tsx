@@ -25,5 +25,8 @@ export function FooterGate({ children }: { children: ReactNode }) {
   if (pathname?.startsWith("/app") || inMobileApp) {
     return null;
   }
+  if (pathname === "/") {
+    return <div className="hidden lg:block">{children}</div>;
+  }
   return <>{children}</>;
 }

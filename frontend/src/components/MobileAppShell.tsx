@@ -179,6 +179,10 @@ export function MobileAppShell() {
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedSort, setFeedSort] = useState<"recent" | "best" | "worst">("recent");
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [pulseSearch, setPulseSearch] = useState("");
+  const [pulseResults, setPulseResults] = useState<PublicUser[]>([]);
+  const [pulseSearching, setPulseSearching] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
 
   // In-app Publish & Broker Sync state
   const [linkedBrokers, setLinkedBrokers] = useState<LinkedBroker[]>([]);
@@ -189,13 +193,18 @@ export function MobileAppShell() {
     text: string;
   } | null>(null);
 
-  // Mark mobile app mode, hydrate cached data immediately, and honor ?tab=
+  // Mark mobile app mode, hydrate cached data immediately from localStorage, and honor ?tab=
   useEffect(() => {
     if (typeof window === "undefined") return;
     const t = setTimeout(() => {
       try {
         window.sessionStorage.setItem("netpnl_mobile_app", "1");
-        const rawCache = window.sessionStorage.getItem(CACHE_KEY);
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          setIsOffline(true);
+        }
+        const rawCache =
+          window.localStorage.getItem(CACHE_KEY) ||
+          window.sessionStorage.getItem(CACHE_KEY);
         if (rawCache) {
           const parsed = JSON.parse(rawCache) as {
             sentiment?: Sentiment;
@@ -297,26 +306,50 @@ export function MobileAppShell() {
       }
       setCommLoading(false);
 
+      const anySuccess =
+        sentRes.status === "fulfilled" ||
+        feedRes.status === "fulfilled" ||
+        commRes.status === "fulfilled";
+      if (anySuccess) {
+        setIsOffline(false);
+      } else if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setIsOffline(true);
+      }
+
       try {
-        window.sessionStorage.setItem(CACHE_KEY, JSON.stringify(nextCache));
+        window.localStorage.setItem(CACHE_KEY, JSON.stringify(nextCache));
       } catch {
         // Ignore storage errors
       }
     };
 
     void prefetchAll();
+    const handleOnline = () => {
+      setIsOffline(false);
+      void prefetchAll();
+    };
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
     const id = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void publicApi
         .sentiment()
         .then((data) => {
-          if (!cancelled) setSentiment(data);
+          if (!cancelled) {
+            setSentiment(data);
+            setIsOffline(false);
+          }
         })
         .catch(() => {});
     }, 30_000);
     return () => {
       cancelled = true;
       clearInterval(id);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
     };
   }, []);
 
@@ -605,6 +638,39 @@ export function MobileAppShell() {
     };
   }, [traderQuery, user?.username]);
 
+  // Debounced Pulse trader search
+  useEffect(() => {
+    const q = pulseSearch.trim();
+    if (q.length < 2) {
+      const t = setTimeout(() => {
+        setPulseResults([]);
+        setPulseSearching(false);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      setPulseSearching(true);
+      socialApi
+        .search(q, 10)
+        .then((res) => {
+          if (!cancelled) {
+            setPulseResults((res.traders ?? []).slice(0, 8));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setPulseResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setPulseSearching(false);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [pulseSearch]);
+
   const handleJoinCommunity = async (communityId: string) => {
     if (!isAuthenticated) return;
     hapticTap(10);
@@ -686,8 +752,6 @@ export function MobileAppShell() {
       ? Math.round((sentiment.profitable_count / sentiment.trader_count) * 100)
       : 0;
 
-  const storyTraders = feedItems.slice(0, 10);
-
   const filteredCommunities = communities.filter((c) => {
     const q = commSearch.trim().toLowerCase();
     if (!q) return true;
@@ -700,7 +764,7 @@ export function MobileAppShell() {
   const hideShellChrome = activeTab === "chats" && inChatThread;
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas text-foreground select-none [touch-action:manipulation]">
+    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-canvas text-foreground select-none [touch-action:manipulation]">
       {/* App Header: Hidden inside open chat for 100% WhatsApp full-screen */}
       {!hideShellChrome && (
         <header className="shrink-0 bg-[#0B1F44] pt-[max(0.45rem,env(safe-area-inset-top))] text-white shadow-sm">
@@ -796,6 +860,27 @@ export function MobileAppShell() {
             </div>
           </div>
         </header>
+      )}
+
+      {/* Offline Status Banner (shows cached content seamlessly) */}
+      {isOffline && (
+        <div className="flex shrink-0 items-center justify-between gap-2 bg-amber-500/15 border-b border-amber-500/30 px-4 py-1.5 text-[11.5px] font-semibold text-amber-700 dark:text-amber-300">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-amber-500" />
+            No internet connection · Showing saved data
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof navigator !== "undefined" && navigator.onLine) {
+                setIsOffline(false);
+              }
+            }}
+            className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold hover:bg-amber-500/30"
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       {/* In-App Floating WhatsApp-Style Message Banner */}
@@ -912,65 +997,110 @@ export function MobileAppShell() {
               )}
             </section>
 
-            {storyTraders.length > 0 && (
-              <div>
-                <div className="mb-2 flex items-center justify-between px-0.5">
-                  <span className="text-[11.5px] font-bold uppercase tracking-wider text-ink-soft">
-                    Active Today · Tap to Chat
-                  </span>
-                </div>
-                <div className="flex gap-3 overflow-x-auto pb-1">
-                  {storyTraders.map((entry) => {
-                    const u = entry.user;
-                    const isGreen = entry.net_pnl >= 0;
-                    return (
-                      <button
-                        key={`story-${u.user_id}`}
-                        type="button"
-                        onClick={() => {
-                          hapticTap();
-                          if (isAuthenticated && user?.username !== u.username) {
-                            setDmTarget(u.username);
-                            setActiveTab("chats");
-                          }
-                        }}
-                        className="flex w-15 shrink-0 flex-col items-center gap-1 active:scale-95 transition"
-                      >
-                        <div
-                          className={`rounded-full p-0.5 ${
-                            isGreen ? "ring-2 ring-profit" : "ring-2 ring-loss"
-                          }`}
-                        >
-                          {u.avatar_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={u.avatar_url}
-                              alt={u.display_name}
-                              className="h-12 w-12 rounded-full object-cover"
-                            />
-                          ) : (
-                            <span
-                              className="grid h-12 w-12 place-items-center rounded-full text-[13px] font-bold"
-                              style={{
-                                background: avatarTint(u.avatar_seed || u.username),
-                                color: avatarInk(u.avatar_seed || u.username),
-                              }}
-                            >
-                              {initials(u.display_name)}
-                            </span>
-                          )}
-                        </div>
-                        <span className="w-full truncate text-center text-[11px] font-medium text-foreground">
-                          {u.display_name.split(" ")[0]}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Pulse Trader Search Bar */}
+            <div className="relative">
+              <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-3.5 py-2.5 shadow-xs focus-within:border-brand">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="h-4 w-4 shrink-0 text-muted"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+                </svg>
+                <input
+                  type="search"
+                  value={pulseSearch}
+                  onChange={(e) => setPulseSearch(e.target.value)}
+                  placeholder="Search traders by name or @username..."
+                  className="w-full bg-transparent text-[13px] text-foreground placeholder:text-muted focus:outline-none"
+                />
               </div>
-            )}
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+              {pulseSearch.trim().length >= 2 && (
+                <div className="mt-2 rounded-2xl border border-line bg-surface shadow-lg overflow-hidden">
+                  {pulseSearching ? (
+                    <div className="px-4 py-3 text-[12px] text-muted">
+                      Searching traders...
+                    </div>
+                  ) : pulseResults.length === 0 ? (
+                    <div className="px-4 py-3 text-[12px] text-muted">
+                      No traders found for &ldquo;{pulseSearch.trim()}&rdquo;
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-line max-h-64 overflow-y-auto">
+                      {pulseResults.map((tr) => (
+                        <div
+                          key={tr.user_id}
+                          className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                        >
+                          <Link
+                            href={`/u/${tr.username}`}
+                            className="flex min-w-0 flex-1 items-center gap-2.5"
+                          >
+                            {tr.avatar_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={tr.avatar_url}
+                                alt={tr.display_name}
+                                className="h-9 w-9 shrink-0 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span
+                                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-bold"
+                                style={{
+                                  background: avatarTint(tr.avatar_seed || tr.username),
+                                  color: avatarInk(tr.avatar_seed || tr.username),
+                                }}
+                              >
+                                {initials(tr.display_name)}
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1">
+                                <span className="truncate text-[13px] font-bold text-foreground">
+                                  {tr.display_name}
+                                </span>
+                                {tr.is_verified_publisher && <VerifiedBadge size="sm" />}
+                              </div>
+                              <span className="block truncate font-mono text-[11px] text-muted">
+                                @{tr.username}
+                              </span>
+                            </div>
+                          </Link>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {isAuthenticated && user?.username !== tr.username && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  hapticTap();
+                                  setPulseSearch("");
+                                  setDmTarget(tr.username);
+                                  setActiveTab("chats");
+                                }}
+                                className="rounded-xl bg-brand px-3 py-1.5 text-[11.5px] font-semibold text-white active:scale-95 transition"
+                              >
+                                Chat
+                              </button>
+                            )}
+                            <Link
+                              href={`/u/${tr.username}`}
+                              className="rounded-xl border border-line px-2.5 py-1.5 text-[11.5px] font-semibold text-ink-soft"
+                            >
+                              Profile
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
               {(
                 [
                   { id: "recent", label: "All Live" },

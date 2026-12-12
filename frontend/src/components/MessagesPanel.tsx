@@ -29,7 +29,7 @@ import { GroupInfoModal } from "@/components/GroupInfoModal";
 import { GroupPublishPnlModal } from "@/components/GroupPublishPnlModal";
 import { VerifiedCumulativePnlPill } from "@/components/PnlStatsDisplay";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { mediaApi, messagesApi } from "@/lib/api";
+import { mediaApi, messagesApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type {
   ConversationPreview,
@@ -91,6 +91,8 @@ export function MessagesPanel({
   const [totalUnread, setTotalUnread] = useState(0);
   const [loading, setLoading] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
+  const [traderSearchResults, setTraderSearchResults] = useState<PublicUser[]>([]);
+  const [searchingTraders, setSearchingTraders] = useState(false);
   const [listFilter, setListFilter] = useState<"all" | "unread" | "groups">("all");
   const [groupModalOpen, setGroupModalOpen] = useState(false);
 
@@ -170,6 +172,17 @@ export function MessagesPanel({
       const res = await messagesApi.conversations(40);
       setConversations(res.conversations);
       setTotalUnread(res.total_unread);
+      try {
+        window.localStorage.setItem(
+          "netpnl_chats_cache_v1",
+          JSON.stringify({
+            conversations: res.conversations,
+            totalUnread: res.total_unread,
+          }),
+        );
+      } catch {
+        // Ignore storage errors
+      }
     } catch {
       // Ignore if offline
     } finally {
@@ -180,6 +193,25 @@ export function MessagesPanel({
   useEffect(() => {
     if (authLoading || !isAuthenticated) return;
     const t = setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem("netpnl_chats_cache_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            conversations?: ConversationPreview[];
+            totalUnread?: number;
+          };
+          if (parsed.conversations && parsed.conversations.length > 0) {
+            setConversations((prev) =>
+              prev.length === 0 ? parsed.conversations! : prev,
+            );
+          }
+          if (typeof parsed.totalUnread === "number") {
+            setTotalUnread((prev) => (prev === 0 ? parsed.totalUnread! : prev));
+          }
+        }
+      } catch {
+        // Ignore cache errors
+      }
       void loadConversations();
     }, 0);
     const interval = setInterval(() => {
@@ -190,6 +222,34 @@ export function MessagesPanel({
       clearInterval(interval);
     };
   }, [authLoading, isAuthenticated, loadConversations]);
+
+  useEffect(() => {
+    const q = filterQuery.trim();
+    if (!isAuthenticated || q.length < 2) {
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setSearchingTraders(true);
+      socialApi
+        .search(q, 10)
+        .then((res) => {
+          if (!cancelled) {
+            setTraderSearchResults(res.traders ?? []);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setTraderSearchResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingTraders(false);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [filterQuery, isAuthenticated]);
 
   const activeThreadKey = effectiveConvId || selectedUsername || null;
 
@@ -1431,6 +1491,75 @@ export function MessagesPanel({
                 );
               })
             )}
+
+            {filterQuery.trim().length >= 2 && (() => {
+              const existingUsernames = new Set(
+                conversations
+                  .map((c) => c.peer?.username?.toLowerCase())
+                  .filter(Boolean) as string[],
+              );
+              const newTraders = traderSearchResults.filter(
+                (tr) =>
+                  tr.username !== user?.username &&
+                  !existingUsernames.has(tr.username.toLowerCase()),
+              );
+              if (!searchingTraders && newTraders.length === 0) return null;
+              return (
+                <div className="bg-surface-alt/40">
+                  <div className="px-3.5 py-2 text-[10.5px] font-bold uppercase tracking-wider text-muted">
+                    {searchingTraders
+                      ? "Searching all traders..."
+                      : "Start New Chat"}
+                  </div>
+                  {newTraders.map((tr) => (
+                    <button
+                      key={`find-trader-${tr.user_id}`}
+                      type="button"
+                      onClick={() => {
+                        setFilterQuery("");
+                        setSelectedConvId(null);
+                        setInternalUsername(tr.username);
+                        onSelectChat?.(tr.username);
+                        onSelectConversation?.(null);
+                      }}
+                      className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-alt cursor-pointer"
+                    >
+                      {tr.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={tr.avatar_url}
+                          alt={tr.display_name}
+                          className="h-9 w-9 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-bold"
+                          style={{
+                            background: avatarTint(tr.avatar_seed || tr.username),
+                            color: avatarInk(tr.avatar_seed || tr.username),
+                          }}
+                        >
+                          {initials(tr.display_name)}
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1">
+                          <span className="truncate text-[13px] font-bold text-foreground">
+                            {tr.display_name}
+                          </span>
+                          {tr.is_verified_publisher && (
+                            <VerifiedBadge size="sm" label="" />
+                          )}
+                        </div>
+                        <span className="block truncate font-mono text-[11px] text-muted">
+                          @{tr.username} · Tap to message
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           {mediaError && (
@@ -1582,7 +1711,7 @@ export function MessagesPanel({
               type="search"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
-              placeholder="Filter chats & groups..."
+              placeholder="Search chats or find any trader..."
               className="w-full rounded-lg border border-line bg-surface-alt px-3 py-1.5 text-[12px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
             />
             <div className="flex items-center gap-1.5">
@@ -1758,6 +1887,75 @@ export function MessagesPanel({
                 );
               })
             )}
+
+            {filterQuery.trim().length >= 2 && (() => {
+              const existingUsernames = new Set(
+                conversations
+                  .map((c) => c.peer?.username?.toLowerCase())
+                  .filter(Boolean) as string[],
+              );
+              const newTraders = traderSearchResults.filter(
+                (tr) =>
+                  tr.username !== user?.username &&
+                  !existingUsernames.has(tr.username.toLowerCase()),
+              );
+              if (!searchingTraders && newTraders.length === 0) return null;
+              return (
+                <div className="bg-surface-alt/40">
+                  <div className="px-3.5 py-2 text-[10.5px] font-bold uppercase tracking-wider text-muted">
+                    {searchingTraders
+                      ? "Searching all traders..."
+                      : "Start New Chat"}
+                  </div>
+                  {newTraders.map((tr) => (
+                    <button
+                      key={`find-trader-${tr.user_id}`}
+                      type="button"
+                      onClick={() => {
+                        setFilterQuery("");
+                        setSelectedConvId(null);
+                        setInternalUsername(tr.username);
+                        onSelectChat?.(tr.username);
+                        onSelectConversation?.(null);
+                      }}
+                      className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-alt cursor-pointer"
+                    >
+                      {tr.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={tr.avatar_url}
+                          alt={tr.display_name}
+                          className="h-9 w-9 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-bold"
+                          style={{
+                            background: avatarTint(tr.avatar_seed || tr.username),
+                            color: avatarInk(tr.avatar_seed || tr.username),
+                          }}
+                        >
+                          {initials(tr.display_name)}
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1">
+                          <span className="truncate text-[13px] font-bold text-foreground">
+                            {tr.display_name}
+                          </span>
+                          {tr.is_verified_publisher && (
+                            <VerifiedBadge size="sm" label="" />
+                          )}
+                        </div>
+                        <span className="block truncate font-mono text-[11px] text-muted">
+                          @{tr.username} · Tap to message
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Primary Open Chat CTA (hidden when already in full-screen mobile chat) */}
