@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
 import { HowItWorksModal } from "@/components/HowItWorksModal";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -1099,6 +1100,8 @@ export function MobileAppShell() {
                 </div>
               )}
             </div>
+
+            <InstallAppBanner />
 
             <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
               {(

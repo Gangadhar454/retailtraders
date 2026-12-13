@@ -61,20 +61,61 @@ def _ensure_firebase_initialized() -> bool:
         return False
 
 
-def _send_sync(tokens: list[str], data_payload: dict[str, str]) -> list[str]:
-    """Send high-priority data messages via FCM and return any invalid tokens to prune."""
+def _send_sync(
+    token_rows: list[tuple[str, str]],
+    data_payload: dict[str, str],
+) -> list[str]:
+    """Send high-priority messages via FCM (Android native + Web Push) and return stale tokens."""
     from firebase_admin import messaging
 
-    messages = [
-        messaging.Message(
-            token=tok,
-            data=data_payload,
-            android=messaging.AndroidConfig(
-                priority="high",
-            ),
-        )
-        for tok in tokens
-    ]
+    title = (
+        data_payload.get("title")
+        or data_payload.get("sender_name")
+        or "Retail traders"
+    )
+    body = (
+        data_payload.get("body")
+        or data_payload.get("message")
+        or "Tap to open Retail traders"
+    )
+    click_url = (
+        "https://retailtraders.in/?tab=chats"
+        if data_payload.get("type") == "chat_message"
+        or data_payload.get("conversation_id")
+        else "https://retailtraders.in/"
+    )
+
+    messages = []
+    tokens = []
+    for tok, platform in token_rows:
+        tokens.append(tok)
+        if platform == "web":
+            messages.append(
+                messaging.Message(
+                    token=tok,
+                    data=data_payload,
+                    webpush=messaging.WebpushConfig(
+                        headers={"Urgency": "high"},
+                        notification=messaging.WebpushNotification(
+                            title=title,
+                            body=body,
+                            icon="https://retailtraders.in/icons/icon-192.png",
+                            badge="https://retailtraders.in/icons/icon-192.png",
+                        ),
+                        fcm_options=messaging.WebpushFCMOptions(link=click_url),
+                    ),
+                )
+            )
+        else:
+            messages.append(
+                messaging.Message(
+                    token=tok,
+                    data=data_payload,
+                    android=messaging.AndroidConfig(
+                        priority="high",
+                    ),
+                )
+            )
     response = messaging.send_each(messages)
     stale_tokens: list[str] = []
     for idx, resp in enumerate(response.responses):
@@ -96,21 +137,23 @@ async def send_fcm_data(
     user_ids: Iterable[uuid.UUID],
     data_payload: dict[str, str],
 ) -> None:
-    """Send high-priority FCM data notifications to all registered Android devices for user_ids."""
+    """Send high-priority FCM notifications to all registered Android and Web devices for user_ids."""
     ids = list(dict.fromkeys(user_ids))
     if not ids or not _ensure_firebase_initialized():
         return
 
     res = await db.execute(
-        select(DeviceToken.fcm_token).where(DeviceToken.user_id.in_(ids))
+        select(DeviceToken.fcm_token, DeviceToken.platform).where(
+            DeviceToken.user_id.in_(ids)
+        )
     )
-    tokens = [row[0] for row in res.all() if row[0]]
-    if not tokens:
+    token_rows = [(row[0], (row[1] or "android").lower()) for row in res.all() if row[0]]
+    if not token_rows:
         return
 
     safe_data = {str(k): str(v) for k, v in data_payload.items() if v is not None}
     try:
-        stale = await asyncio.to_thread(_send_sync, tokens, safe_data)
+        stale = await asyncio.to_thread(_send_sync, token_rows, safe_data)
         if stale:
             await db.execute(
                 delete(DeviceToken).where(DeviceToken.fcm_token.in_(stale))

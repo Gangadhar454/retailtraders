@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Roboto_Mono } from "next/font/google";
 
 import { AuthProvider } from "@/components/AuthProvider";
@@ -19,8 +19,25 @@ const robotoMono = Roboto_Mono({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  themeColor: "#0B1F44",
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL("https://retailtraders.in"),
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    title: "Retail traders",
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
   title: {
     default: "NetPnL — India's Retail Trader Community & Daily P&L",
     template: "%s · NetPnL",
