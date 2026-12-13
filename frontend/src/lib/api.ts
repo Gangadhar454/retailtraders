@@ -1115,6 +1115,16 @@ export const socialApi = {
     }).catch(() => {});
   },
 
+  registerDeviceToken: (
+    fcm_token: string,
+    platform: "android" | "web" = "web",
+  ): Promise<{ ok: boolean }> =>
+    apiFetch<{ ok: boolean }>("/api/v1/social/device-tokens", {
+      method: "POST",
+      body: { fcm_token, platform },
+      auth: true,
+    }),
+
   presence: (
     username: string,
   ): Promise<{

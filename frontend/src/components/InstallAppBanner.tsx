@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 
+import { useAuth } from "@/components/AuthProvider";
+import { registerWebPushToken } from "@/lib/webPush";
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -11,6 +14,7 @@ const DISMISS_KEY = "netpnl_install_banner_dismissed_at";
 const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function InstallAppBanner() {
+  const { isAuthenticated } = useAuth();
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [showIosGuide, setShowIosGuide] = useState(false);
@@ -82,6 +86,12 @@ export function InstallAppBanner() {
     };
   }, []);
 
+  // Automatically sync web push token once signed in and notifications are granted
+  useEffect(() => {
+    if (!isAuthenticated || notifPerm !== "granted") return;
+    void registerWebPushToken();
+  }, [isAuthenticated, notifPerm]);
+
   if (hidden) return null;
 
   const canInstall = Boolean(deferredPrompt) && !isStandalone;
@@ -114,6 +124,9 @@ export function InstallAppBanner() {
     if (typeof Notification === "undefined") return;
     const res = await Notification.requestPermission();
     setNotifPerm(res);
+    if (res === "granted") {
+      await registerWebPushToken(true);
+    }
   };
 
   return (
