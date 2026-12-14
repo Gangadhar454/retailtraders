@@ -95,7 +95,7 @@ def _send_sync(
                     token=tok,
                     data=data_payload,
                     webpush=messaging.WebpushConfig(
-                        headers={"Urgency": "high"},
+                        headers={"Urgency": "high", "TTL": "86400"},
                         notification=messaging.WebpushNotification(
                             title=title,
                             body=body,

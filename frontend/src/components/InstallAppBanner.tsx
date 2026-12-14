@@ -22,6 +22,7 @@ export function InstallAppBanner() {
   const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(
     "unsupported",
   );
+  const [pushError, setPushError] = useState<string | null>(null);
   const [hidden, setHidden] = useState(true);
 
   useEffect(() => {
@@ -59,7 +60,7 @@ export function InstallAppBanner() {
       setIsStandalone(standalone);
       setNotifPerm(perm);
       setShowIosGuide(isIos && !standalone);
-      if (!recentlyDismissed) {
+      if (!recentlyDismissed || (standalone && perm === "default")) {
         setHidden(false);
       }
     }, 0);
@@ -67,7 +68,7 @@ export function InstallAppBanner() {
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
-      if (!recentlyDismissed) {
+      if (!recentlyDismissed || (standalone && perm === "default")) {
         setHidden(false);
       }
     };
@@ -89,7 +90,10 @@ export function InstallAppBanner() {
   // Automatically sync web push token once signed in and notifications are granted
   useEffect(() => {
     if (!isAuthenticated || notifPerm !== "granted") return;
-    void registerWebPushToken();
+    void registerWebPushToken().then((res) => {
+      if (res.error) setPushError(res.error);
+      else setPushError(null);
+    });
   }, [isAuthenticated, notifPerm]);
 
   if (hidden) return null;
@@ -97,7 +101,7 @@ export function InstallAppBanner() {
   const canInstall = Boolean(deferredPrompt) && !isStandalone;
   const canEnableNotif = notifPerm === "default";
 
-  if (!canInstall && !showIosGuide && !canEnableNotif) {
+  if (!canInstall && !showIosGuide && !canEnableNotif && !pushError) {
     return null;
   }
 
@@ -122,10 +126,15 @@ export function InstallAppBanner() {
 
   const handleEnableNotifications = async () => {
     if (typeof Notification === "undefined") return;
+    setPushError(null);
     const res = await Notification.requestPermission();
     setNotifPerm(res);
     if (res === "granted") {
-      await registerWebPushToken(true);
+      const reg = await registerWebPushToken(true);
+      if (reg.error) {
+        setPushError(reg.error);
+        setHidden(false);
+      }
     }
   };
 
@@ -146,11 +155,13 @@ export function InstallAppBanner() {
               : "Turn on Notifications"}
         </p>
         <p className="mt-0.5 text-[11px] leading-snug text-ink-soft">
-          {canInstall
-            ? "Open like an app & get instant chat alerts."
-            : showIosGuide
-              ? "Tap Share (↑) then \"Add to Home Screen\"."
-              : "Get notified when traders message or follow you."}
+          {pushError
+            ? pushError
+            : canInstall
+              ? "Open like an app & get instant chat alerts."
+              : showIosGuide
+                ? "Tap Share (↑) then \"Add to Home Screen\"."
+                : "Get notified when traders message or follow you."}
         </p>
       </div>
 

@@ -21,19 +21,27 @@ const VAPID_KEY =
 
 const TOKEN_CACHE_KEY = "netpnl_web_fcm_token";
 
-export async function registerWebPushToken(force = false): Promise<string | null> {
-  if (typeof window === "undefined") return null;
+export async function registerWebPushToken(
+  force = false,
+): Promise<{ token: string | null; error?: string }> {
+  if (typeof window === "undefined") return { token: null };
   if ((window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid) {
-    return null;
+    return { token: null };
   }
-  if (!("serviceWorker" in navigator) || typeof Notification === "undefined") {
-    return null;
+  if (!("serviceWorker" in navigator)) {
+    return { token: null, error: "Service Worker not supported in this browser." };
+  }
+  if (typeof Notification === "undefined") {
+    return {
+      token: null,
+      error: "Add to Home Screen first on iPhone, then open from the icon to allow alerts.",
+    };
   }
   if (Notification.permission !== "granted") {
-    return null;
+    return { token: null, error: "Notification permission not granted." };
   }
   if (!getAccessToken()) {
-    return null;
+    return { token: null, error: "Please sign in first to enable notifications." };
   }
 
   try {
@@ -44,7 +52,12 @@ export async function registerWebPushToken(force = false): Promise<string | null
       ]);
 
     const supported = await isSupported();
-    if (!supported) return null;
+    if (!supported) {
+      return {
+        token: null,
+        error: "Web Push is not supported in this browser context.",
+      };
+    }
 
     const app = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG);
     const swReg = await navigator.serviceWorker.register("/sw.js");
@@ -55,15 +68,18 @@ export async function registerWebPushToken(force = false): Promise<string | null
       vapidKey: VAPID_KEY,
       serviceWorkerRegistration: swReg,
     });
-    if (!token) return null;
+    if (!token) {
+      return { token: null, error: "Could not obtain push token." };
+    }
 
     const cached = window.localStorage.getItem(TOKEN_CACHE_KEY);
     if (force || cached !== token) {
       await socialApi.registerDeviceToken(token, "web");
       window.localStorage.setItem(TOKEN_CACHE_KEY, token);
     }
-    return token;
-  } catch {
-    return null;
+    return { token };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to enable push.";
+    return { token: null, error: msg };
   }
 }
