@@ -119,6 +119,13 @@ class User(Base):
 
 class LinkedBroker(Base):
     __tablename__ = "linked_brokers"
+    __table_args__ = (
+        UniqueConstraint(
+            "broker_name",
+            "broker_user_id",
+            name="uq_linked_brokers_broker_uid",
+        ),
+    )
 
     link_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4

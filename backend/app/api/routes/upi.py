@@ -4,7 +4,7 @@ import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
@@ -24,14 +24,30 @@ async def verify_upi(
     Tipping stays locked until verification passes, so nobody can receive money
     under an unverified identity.
     """
+    normalized_upi = payload.upi_id.strip().lower()
+    existing_upi_owner = await db.scalar(
+        select(User).where(
+            func.lower(func.trim(User.verified_upi_id)) == normalized_upi,
+            User.user_id != user.user_id,
+        )
+    )
+    if existing_upi_owner is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This UPI ID is already verified on another Retail traders account. "
+                "Each UPI ID can only be used with one account."
+            ),
+        )
+
     verifier = UpiVerifier()
     try:
-        result = await verifier.verify(payload.upi_id)
+        result = await verifier.verify(normalized_upi)
     except UpiVerificationError as exc:
         db.add(
             UpiVerification(
                 user_id=user.user_id,
-                upi_id=payload.upi_id,
+                upi_id=normalized_upi,
                 provider=verifier.provider,
                 status="FAILED",
                 failure_reason=exc.message,
@@ -44,7 +60,7 @@ async def verify_upi(
     db.add(
         UpiVerification(
             user_id=user.user_id,
-            upi_id=payload.upi_id,
+            upi_id=normalized_upi,
             provider=result.provider,
             status="SUCCESS",
             resolved_name=result.name,
@@ -52,14 +68,14 @@ async def verify_upi(
         )
     )
 
-    user.verified_upi_id = payload.upi_id
+    user.verified_upi_id = normalized_upi
     user.upi_verified_name = result.name
     user.upi_verification_status = "VERIFIED"
     await db.flush()
 
     return UpiVerifyResponse(
         status="VERIFIED",
-        upi_id=payload.upi_id,
+        upi_id=normalized_upi,
         resolved_name=result.name,
         can_tip=True,
         message="UPI verified. You are live for tips.",

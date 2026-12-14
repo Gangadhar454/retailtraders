@@ -446,3 +446,127 @@ async def get_user_cumulative_reactions(
         user_reactions=user_reactions,
     )
 
+
+@router.get("/me/campaign-eligibility")
+async def get_campaign_eligibility(
+    current_user: CurrentUser,
+    db: DbSession,
+) -> dict[str, object]:
+    """Check whether the signed-in user qualifies for the first verified P&L reward.
+
+    Enforces:
+    - An active linked broker with a non-empty unique broker_user_id
+    - That (broker_name, broker_user_id) has never been linked to another account
+    - At least one verified PnLRecord with real trade activity (trade_count > 0 and net_pnl != 0)
+    - If a verified UPI ID is present, it is not shared by another account
+    """
+    active_links = [
+        b
+        for b in current_user.linked_brokers
+        if b.is_active and (b.broker_user_id or "").strip()
+    ]
+    if not active_links:
+        return {
+            "eligible": False,
+            "reason": "Connect a verified broker account first.",
+            "has_verified_broker": False,
+            "has_real_verified_post": False,
+            "has_unique_broker_account": False,
+            "has_verified_upi": bool(
+                current_user.upi_verification_status == "VERIFIED"
+                and current_user.verified_upi_id
+            ),
+        }
+
+    # Ensure none of this user's linked broker accounts are claimed by another user
+    primary_link = active_links[0]
+    norm_uid = (primary_link.broker_user_id or "").strip().upper()
+    duplicate_owner = await db.scalar(
+        select(LinkedBroker).where(
+            LinkedBroker.broker_name == primary_link.broker_name,
+            func.upper(func.trim(LinkedBroker.broker_user_id)) == norm_uid,
+            LinkedBroker.user_id != current_user.user_id,
+        )
+    )
+    if duplicate_owner is not None:
+        return {
+            "eligible": False,
+            "reason": "This broker account is already associated with another user.",
+            "has_verified_broker": True,
+            "has_real_verified_post": False,
+            "has_unique_broker_account": False,
+            "has_verified_upi": bool(
+                current_user.upi_verification_status == "VERIFIED"
+                and current_user.verified_upi_id
+            ),
+        }
+
+    # Must have a real verified P&L post (at least 1 executed trade and non-zero P&L)
+    first_post = await db.scalar(
+        select(PnLRecord)
+        .where(
+            PnLRecord.user_id == current_user.user_id,
+            PnLRecord.is_verified.is_(True),
+            PnLRecord.net_pnl != 0,
+            PnLRecord.trade_count > 0,
+        )
+        .order_by(PnLRecord.created_at.asc())
+    )
+    if first_post is None:
+        return {
+            "eligible": False,
+            "reason": "Publish at least one broker-verified P&L with real trades (trade_count > 0 and non-zero P&L).",
+            "has_verified_broker": True,
+            "has_real_verified_post": False,
+            "has_unique_broker_account": True,
+            "has_verified_upi": bool(
+                current_user.upi_verification_status == "VERIFIED"
+                and current_user.verified_upi_id
+            ),
+        }
+
+    has_verified_upi = bool(
+        current_user.upi_verification_status == "VERIFIED"
+        and current_user.verified_upi_id
+    )
+    has_unique_upi = True
+    if has_verified_upi and current_user.verified_upi_id:
+        norm_upi = current_user.verified_upi_id.strip().lower()
+        upi_dup = await db.scalar(
+            select(User).where(
+                func.lower(func.trim(User.verified_upi_id)) == norm_upi,
+                User.user_id != current_user.user_id,
+            )
+        )
+        if upi_dup is not None:
+            has_unique_upi = False
+
+    if not has_unique_upi:
+        return {
+            "eligible": False,
+            "reason": "This UPI ID is already registered to another account.",
+            "has_verified_broker": True,
+            "has_real_verified_post": True,
+            "has_unique_broker_account": True,
+            "has_verified_upi": True,
+            "has_unique_upi": False,
+        }
+
+    return {
+        "eligible": True,
+        "reason": None,
+        "has_verified_broker": True,
+        "has_real_verified_post": True,
+        "has_unique_broker_account": True,
+        "has_verified_upi": has_verified_upi,
+        "has_unique_upi": has_unique_upi,
+        "first_verified_record_id": str(first_post.record_id),
+        "broker_name": (
+            primary_link.broker_name.value
+            if hasattr(primary_link.broker_name, "value")
+            else str(primary_link.broker_name)
+        ),
+        "net_pnl": float(first_post.net_pnl),
+        "trade_count": int(first_post.trade_count),
+    }
+
