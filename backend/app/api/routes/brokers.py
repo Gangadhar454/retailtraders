@@ -7,7 +7,7 @@ from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
@@ -186,6 +186,10 @@ async def angel_one_publisher_callback(
             AngelOneClient(),
             str(auth_token),
         )
+    except HTTPException as exc:
+        logger.warning("Angel One broker link rejected: %s", exc.detail)
+        err_code = "broker_already_linked" if exc.status_code == 409 else "connection_failed"
+        return _callback_redirect(redirect_to, error=err_code)
     except BrokerError as exc:
         logger.exception("Angel One broker account linking failed: %s", exc)
         return _callback_redirect(redirect_to, error="connection_failed")
@@ -286,6 +290,38 @@ async def _link_broker_account(
         legal_name = legal_name or profile.name
         broker_user_id = broker_user_id or profile.user_id
 
+    normalized_broker_uid = (broker_user_id or "").strip().upper()
+    if not normalized_broker_uid:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not verify your unique broker client ID. Please try linking again.",
+        )
+
+    # Anti-fraud: one broker account can only ever be linked to one user account,
+    # even if previously unlinked (soft-deleted rows keep is_active=False).
+    claimed_by_other = await db.scalar(
+        select(LinkedBroker).where(
+            LinkedBroker.broker_name == broker_name,
+            func.upper(func.trim(LinkedBroker.broker_user_id)) == normalized_broker_uid,
+            LinkedBroker.user_id != user.user_id,
+        )
+    )
+    if claimed_by_other is not None:
+        logger.warning(
+            "Blocked duplicate broker link attempt: broker=%s broker_uid=%s user=%s owner=%s",
+            broker_name.value if hasattr(broker_name, "value") else broker_name,
+            normalized_broker_uid,
+            user.user_id,
+            claimed_by_other.user_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This broker account is already linked to another Retail traders account. "
+                "Each broker account can only be connected to one user."
+            ),
+        )
+
     existing = await db.scalar(
         select(LinkedBroker).where(
             LinkedBroker.user_id == user.user_id,
@@ -293,12 +329,21 @@ async def _link_broker_account(
         )
     )
     if existing:
+        existing_uid = (existing.broker_user_id or "").strip().upper()
+        if existing_uid and existing_uid != normalized_broker_uid:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "A different broker account was previously linked to this profile. "
+                    "Please reconnect your original broker account or contact support."
+                ),
+            )
         existing.auth_token = tokens.access_token
         existing.refresh_token = tokens.refresh_token
         existing.token_expires_at = tokens.expires_at
         existing.scopes = tokens.scopes
         existing.broker_legal_name = legal_name or existing.broker_legal_name
-        existing.broker_user_id = broker_user_id or existing.broker_user_id
+        existing.broker_user_id = normalized_broker_uid
         existing.is_active = True
         return existing
 
@@ -311,7 +356,7 @@ async def _link_broker_account(
         token_expires_at=tokens.expires_at,
         scopes=tokens.scopes,
         broker_legal_name=legal_name,
-        broker_user_id=broker_user_id,
+        broker_user_id=normalized_broker_uid,
         is_active=True,
     )
     db.add(link)
