@@ -267,6 +267,9 @@ class DhanClient:
         payload = resp.json() if resp.content else []
         return payload if isinstance(payload, list) else []
 
+    async def fetch_snapshot(self, access_token: str) -> DhanSnapshot:
+        return await self.fetch_pnl_snapshot(access_token)
+
     async def fetch_pnl_snapshot(self, access_token: str) -> DhanSnapshot:
         """Read today's realised & unrealised P&L from DhanHQ v2 positions."""
         positions = await self.fetch_positions(access_token)
