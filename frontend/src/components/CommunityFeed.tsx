@@ -19,7 +19,7 @@ import {
 } from "@/lib/format";
 import type { LeaderboardEntry, PostComment, PublicUser } from "@/lib/types";
 
-export type FeedFilter = "all" | "verified" | "following";
+export type FeedFilter = "all" | "following";
 export type FeedSort = "recent" | "best" | "worst";
 
 interface CommunityFeedProps {
@@ -354,7 +354,6 @@ export function CommunityFeed({
           {(
             [
               { id: "all", label: "All" },
-              { id: "verified", label: "Verified" },
               { id: "following", label: "Following" },
             ] as const
           ).map((tab) => (

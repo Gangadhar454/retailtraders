@@ -68,18 +68,21 @@ export function PnlStatsSummaryCard({
         <span className="text-[12px] font-bold text-foreground">{title}</span>
         <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-muted">
           <VerifiedBadge size="sm" label="" />
-          {s.verified_shares_count} verified / {s.total_shares_count} total
+          {s.verified_shares_count || s.total_shares_count} verified{" "}
+          {(s.verified_shares_count || s.total_shares_count) === 1
+            ? "share"
+            : "shares"}
         </span>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-lg border border-line bg-surface p-2.5">
+        <div className="col-span-2 rounded-lg border border-line bg-surface p-2.5">
           <div className="flex items-center gap-1 text-[10.5px] font-medium text-muted">
-            <span>All-Time Verified</span>
+            <span>All-Time Verified P&amp;L</span>
             <VerifiedBadge size="sm" label="" />
           </div>
           <p
-            className={`mt-0.5 numeric text-[15px] font-bold ${
+            className={`mt-0.5 numeric text-[16px] font-bold ${
               s.cumulative_verified_pnl >= 0 ? "text-profit" : "text-loss"
             }`}
           >
@@ -92,7 +95,7 @@ export function PnlStatsSummaryCard({
             Today&apos;s Verified
           </p>
           <p
-            className={`mt-0.5 numeric text-[15px] font-bold ${
+            className={`mt-0.5 numeric text-[14px] font-bold ${
               s.today_verified_pnl >= 0 ? "text-profit" : "text-loss"
             }`}
           >
@@ -101,21 +104,8 @@ export function PnlStatsSummaryCard({
         </div>
 
         <div className="rounded-lg border border-line bg-surface p-2.5">
-          <p className="text-[10.5px] font-medium text-muted">
-            Total Published
-          </p>
-          <p
-            className={`mt-0.5 numeric text-[13.5px] font-bold ${
-              s.total_published_pnl >= 0 ? "text-profit" : "text-loss"
-            }`}
-          >
-            {formatSignedINR(s.total_published_pnl)}
-          </p>
-        </div>
-
-        <div className="rounded-lg border border-line bg-surface p-2.5">
           <p className="text-[10.5px] font-medium text-muted">Win Rate</p>
-          <p className="mt-0.5 numeric text-[13.5px] font-bold text-foreground">
+          <p className="mt-0.5 numeric text-[14px] font-bold text-foreground">
             {s.win_rate_pct}%
           </p>
         </div>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { BrokerIcon } from "@/components/BrokerIcon";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { avatarInk, avatarTint, formatINR, initials, pnlTone } from "@/lib/format";
 import type { LeaderboardEntry } from "@/lib/types";
@@ -171,6 +172,7 @@ export function TopTradersCard({
                     {(entry.is_verified || entry.user.is_verified_publisher) && (
                       <VerifiedBadge size="sm" label="" />
                     )}
+                    <BrokerIcon brokerSource={entry.broker_source} size="xs" />
                   </div>
                 </div>
 

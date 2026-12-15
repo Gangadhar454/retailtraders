@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { BrokerIcon } from "@/components/BrokerIcon";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { avatarInk, avatarTint, formatINR, initials, pnlTone } from "@/lib/format";
 import type { LeaderboardEntry } from "@/lib/types";
@@ -77,6 +78,7 @@ export function TopPerformerSpotlight({
               {(entry.is_verified || entry.user.is_verified_publisher) && (
                 <VerifiedBadge size="sm" label="" />
               )}
+              <BrokerIcon brokerSource={entry.broker_source} size="sm" />
             </div>
             <p className="mt-0.5 text-[12px] text-muted line-clamp-1 max-w-44">
               {entry.user.bio || `@${entry.user.username}`}
