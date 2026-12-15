@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { BrokerIcon } from "@/components/BrokerIcon";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi } from "@/lib/api";
 import { formatDate, formatSignedINR } from "@/lib/format";
@@ -522,17 +523,26 @@ export function ChatMessageBubble({
                 >
                   {formatSignedINR(message.pnl_data.net_pnl)}
                 </p>
-                <p
-                  className={`mt-0.5 text-[11px] ${
+                <div
+                  className={`mt-0.5 flex items-center gap-1.5 text-[11px] ${
                     mine ? "text-white/75" : "text-muted"
                   }`}
                 >
-                  {message.pnl_data.trade_count}{" "}
-                  {message.pnl_data.trade_count === 1 ? "trade" : "trades"}
-                  {message.pnl_data.broker_source
-                    ? ` · ${message.pnl_data.broker_source}`
-                    : ""}
-                </p>
+                  <span>
+                    {message.pnl_data.trade_count}{" "}
+                    {message.pnl_data.trade_count === 1 ? "trade" : "trades"}
+                  </span>
+                  {message.pnl_data.broker_source && (
+                    <>
+                      <span>·</span>
+                      <BrokerIcon
+                        brokerSource={message.pnl_data.broker_source}
+                        size="xs"
+                      />
+                      <span>{message.pnl_data.broker_source}</span>
+                    </>
+                  )}
+                </div>
                 {message.pnl_data.notes && !message.body && (
                   <p
                     className={`mt-1.5 text-[11.5px] leading-snug ${

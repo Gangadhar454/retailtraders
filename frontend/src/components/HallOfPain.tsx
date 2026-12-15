@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 
+import { BrokerIcon } from "@/components/BrokerIcon";
 import { DonateModal } from "@/components/DonateModal";
 import { PnlTicker } from "@/components/AnimatedNumber";
 import { PostReactions } from "@/components/PostReactions";
@@ -271,7 +272,9 @@ function LeaderboardRow({
           }`}
         />
         {entry.broker_source && (
-          <p className="text-[11px] text-muted">via {entry.broker_source}</p>
+          <div className="mt-0.5 flex items-center justify-end">
+            <BrokerIcon brokerSource={entry.broker_source} size="xs" showLabel />
+          </div>
         )}
       </div>
     </motion.div>

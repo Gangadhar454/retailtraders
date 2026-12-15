@@ -82,60 +82,14 @@ async def _prune_empty_day(db: DbSession, user: User, target: date) -> None:
 async def create_manual_pnl(
     payload: PnLCreateRequest, user: CurrentUser, db: DbSession
 ) -> PnLRecordOut:
-    """Publish a manually entered daily P&L.
-
-    A manual entry can coexist with broker-fetched P&L for the same day.
-    The daily net P&L is recomputed as the sum of all broker fetches plus
-    the manual amount. A record with any manual entry is never verified.
-    """
-    if getattr(user, "is_manual_blocked", False):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Your account has been blocked from posting manual P&L entries by the administrator.",
-        )
-
-    if abs(payload.net_pnl) > 9_999_999:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Manual P&L must be between -₹99,99,999 and +₹99,99,999",
-        )
-
-    target = payload.date or calendar_day_for()
-
-    record = await db.scalar(
-        select(PnLRecord).where(
-            PnLRecord.user_id == user.user_id, PnLRecord.date == target
-        )
+    """Manual P&L publishing is disabled. Only broker-verified P&L is allowed."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=(
+            "Manual P&L entry is disabled. Please connect your broker (Upstox, "
+            "Angel One, or Dhan) to publish verified daily P&L."
+        ),
     )
-
-    if record is None:
-        record = PnLRecord(
-            user_id=user.user_id,
-            date=target,
-            net_pnl=payload.net_pnl,
-            is_verified=False,
-            source=PnLSource.MANUAL,
-            notes=payload.notes,
-            trade_count=payload.trade_count,
-            win_rate=payload.win_rate,
-            manual_net_pnl=payload.net_pnl,
-            manual_trade_count=payload.trade_count,
-            has_manual_entry=True,
-        )
-        db.add(record)
-    else:
-        record.manual_net_pnl = payload.net_pnl
-        record.manual_trade_count = payload.trade_count
-        record.has_manual_entry = True
-        record.notes = payload.notes
-        record.trade_count = payload.trade_count
-        record.win_rate = payload.win_rate
-        record.source = PnLSource.MANUAL
-
-    await db.flush()
-    # Recompute the daily aggregate from all broker fetches + manual entry.
-    record = await _recalculate_daily_record(db, user, target)
-    return PnLRecordOut.model_validate(record)
 
 
 @router.post("/sync", response_model=VerifyPnlResponse)

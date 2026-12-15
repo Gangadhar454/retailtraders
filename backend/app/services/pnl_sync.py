@@ -17,12 +17,13 @@ from app.models import (
 )
 from app.services.broker_base import BrokerError
 from app.services.angel_one import AngelOneClient
+from app.services.dhan import DhanClient
 from app.services.upstox import UpstoxClient
 from app.services.zerodha import ZerodhaClient
 
 logger = logging.getLogger(__name__)
 
-BrokerClient = UpstoxClient | ZerodhaClient | AngelOneClient
+BrokerClient = UpstoxClient | ZerodhaClient | AngelOneClient | DhanClient
 
 try:
     from zoneinfo import ZoneInfo
@@ -109,6 +110,8 @@ def _client_for(link: LinkedBroker) -> BrokerClient:
         return ZerodhaClient()
     if link.broker_name == BrokerName.ANGEL_ONE:
         return AngelOneClient()
+    if link.broker_name == BrokerName.DHAN:
+        return DhanClient()
     broker_label = getattr(link.broker_name, "value", link.broker_name)
     raise BrokerError(
         f"{broker_label} sync is not yet supported",

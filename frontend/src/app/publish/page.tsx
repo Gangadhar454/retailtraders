@@ -41,6 +41,12 @@ const FALLBACK_BROKERS: BrokerOption[] = [
     status: "available",
     detail: "Connect with Angel One Publisher Login and fetch today's realised P&L.",
   },
+  {
+    key: "dhan",
+    name: "Dhan",
+    status: "available",
+    detail: "Connect with DhanHQ and fetch today's realised P&L from your positions.",
+  },
 ];
 
 export default function PublishPage() {
@@ -62,7 +68,7 @@ function PublishView() {
   const searchParams = useSearchParams();
   const { user, loading, refresh } = useAuth();
 
-  const [mode, setMode] = useState<Mode>("manual");
+  const [mode, setMode] = useState<Mode>("broker");
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [trades, setTrades] = useState("");
@@ -396,7 +402,7 @@ function PublishView() {
   }
 
   // A connected broker owns the day's figure, so broker mode wins.
-  const effectiveMode: Mode = requested ? "broker" : mode;
+  const effectiveMode = "broker" as Mode;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
@@ -407,34 +413,15 @@ function PublishView() {
       >
         <p className="eyebrow">Publish</p>
         <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
-          Publish your P&amp;L
+          Publish verified P&amp;L
         </h1>
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">
-          Type your session number in, or fetch today&apos;s realised P&amp;L from
-          your broker. Broker figures are published as verified.
+          Connect your broker (Upstox, Angel One, or Dhan) to fetch and publish
+          today&apos;s verified realised P&amp;L. Manual P&amp;L entry has been retired
+          so every leaderboard entry is 100% broker-verified.
         </p>
 
-        {/* Mode switch ---------------------------------------------------- */}
-        <div
-          role="group"
-          aria-label="How to publish"
-          className="mt-6 grid grid-cols-2 gap-1 rounded border border-line-strong bg-surface p-1"
-        >
-          <ModeButton
-            active={effectiveMode === "manual"}
-            title="Manual entry"
-            hint="Type it yourself"
-            onClick={showManual}
-          />
-          <ModeButton
-            active={effectiveMode === "broker"}
-            title="Fetch from broker"
-            hint="Verified figure"
-            onClick={showBroker}
-          />
-        </div>
-
-        {/* Manual --------------------------------------------------------- */}
+        {/* Broker-only mode (manual entry retired) */}
         <AnimatePresence mode="wait">
           {effectiveMode === "manual" ? (
             user?.is_manual_blocked ? (

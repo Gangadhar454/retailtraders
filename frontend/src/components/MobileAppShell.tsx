@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
 import { HowItWorksModal } from "@/components/HowItWorksModal";
+import { BrokerIcon } from "@/components/BrokerIcon";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -692,7 +693,7 @@ export function MobileAppShell() {
     }
   };
 
-  const handleConnectBroker = async (broker: "upstox" | "angel_one") => {
+  const handleConnectBroker = async (broker: "upstox" | "angel_one" | "dhan") => {
     hapticTap(10);
     setBrokerBusy(broker);
     setPublishNotice(null);
@@ -1207,6 +1208,7 @@ export function MobileAppShell() {
                                 {u.display_name}
                               </span>
                               {entry.is_verified && <VerifiedBadge size="sm" />}
+                              <BrokerIcon brokerSource={entry.broker_source} size="xs" />
                             </div>
                             <span className="block truncate font-mono text-[11.5px] text-muted">
                               @{u.username} · {entry.trade_count} trades
@@ -1510,19 +1512,27 @@ export function MobileAppShell() {
                   </button>
 
                   <div className="grid grid-cols-2 gap-2.5 pt-1">
-                    {(["upstox", "angel_one"] as const).map((broker) => {
+                    {(["upstox", "angel_one", "dhan"] as const).map((broker) => {
                       const linked = linkedBrokers.find(
-                        (b) => b.broker_name.toLowerCase() === broker && b.is_active,
+                        (b) =>
+                          b.broker_name.toLowerCase().replace(/\s+/g, "_") === broker &&
+                          b.is_active,
                       );
-                      const label = broker === "upstox" ? "Upstox" : "Angel One";
+                      const label =
+                        broker === "upstox"
+                          ? "Upstox"
+                          : broker === "dhan"
+                            ? "Dhan"
+                            : "Angel One";
                       return (
                         <button
                           key={broker}
                           type="button"
                           disabled={brokerBusy === broker}
                           onClick={() => void handleConnectBroker(broker)}
-                          className="rounded-2xl border border-line bg-surface-alt px-3 py-2.5 text-center text-[12.5px] font-semibold text-foreground active:scale-95 transition disabled:opacity-60"
+                          className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-surface-alt px-3 py-2.5 text-center text-[12.5px] font-semibold text-foreground active:scale-95 transition disabled:opacity-60"
                         >
+                          <BrokerIcon brokerSource={label} size="sm" />
                           {brokerBusy === broker
                             ? "Opening..."
                             : linked
@@ -1537,7 +1547,7 @@ export function MobileAppShell() {
                     href="/publish"
                     className="block pt-1 text-center text-[12.5px] font-semibold text-brand hover:underline"
                   >
-                    Manual Entry &amp; Past History →
+                    Past Publish History →
                   </Link>
                 </div>
               )}

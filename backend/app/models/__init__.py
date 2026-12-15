@@ -55,6 +55,7 @@ class BrokerName(str, enum.Enum):
     UPSTOX = "Upstox"
     ZERODHA = "Zerodha"
     ANGEL_ONE = "Angel One"
+    DHAN = "Dhan"
 
 
 class PnLSource(str, enum.Enum):
@@ -62,6 +63,7 @@ class PnLSource(str, enum.Enum):
     UPSTOX = "UPSTOX"
     ZERODHA = "ZERODHA"
     ANGEL_ONE = "ANGEL_ONE"
+    DHAN = "DHAN"
 
 
 class User(Base):

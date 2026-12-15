@@ -85,6 +85,13 @@ class Settings(BaseSettings):
     angel_one_client_public_ip: str = ""
     angel_one_mac_address: str = ""
 
+    # --- DhanHQ v2 --------------------------------------------------------
+    dhan_api_key: str = ""
+    dhan_api_secret: str = ""
+    dhan_redirect_uri: str = "http://localhost:3000/settings/brokers/callback?broker=dhan"
+    dhan_api_base: str = "https://api.dhan.co/v2"
+    dhan_auth_base: str = "https://auth.dhan.co"
+
     # --- UPI penny drop (Cashfree / Razorpay) -----------------------------
     upi_provider: Literal["cashfree", "razorpay", "mock"] = "mock"
     cashfree_client_id: str = ""

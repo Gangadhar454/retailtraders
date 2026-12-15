@@ -312,36 +312,9 @@ export function GroupPublishPnlModal({
             </p>
           )}
 
-          {/* Mode Tabs: Fetch from Broker vs Manual Entry */}
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-alt p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("broker");
-                setError(null);
-              }}
-              className={`rounded-lg py-1.5 text-[12px] font-semibold transition-colors cursor-pointer ${
-                mode === "broker"
-                  ? "bg-brand text-white"
-                  : "text-ink-soft hover:text-foreground"
-              }`}
-            >
-              ✓ Fetch from Broker
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("manual");
-                setError(null);
-              }}
-              className={`rounded-lg py-1.5 text-[12px] font-semibold transition-colors cursor-pointer ${
-                mode === "manual"
-                  ? "bg-brand text-white"
-                  : "text-ink-soft hover:text-foreground"
-              }`}
-            >
-              ✎ Manual Entry
-            </button>
+          {/* Verified broker-only publishing (manual entry retired) */}
+          <div className="rounded-xl border border-brand/25 bg-brand-soft/60 px-3 py-2 text-[12px] font-semibold text-brand">
+            ✓ Verified Broker P&amp;L Only — connect Upstox, Angel One, or Dhan
           </div>
 
           {mode === "broker" ? (

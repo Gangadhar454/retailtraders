@@ -224,7 +224,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                           </h4>
                         </div>
                         <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
-                          We connect directly to official broker APIs (Upstox, Angel One) to read settled realised daily P&amp;L straight from the exchange. No Photoshop, no altered numbers.
+                          We connect directly to official broker APIs (Upstox, Angel One, Dhan) to read settled realised daily P&amp;L straight from the exchange. No Photoshop, no altered numbers.
                         </p>
                       </div>
 
@@ -277,7 +277,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                         How to Publish &amp; Verify Your Daily P&amp;L
                       </h3>
                       <p className="mt-1 text-[13.5px] leading-relaxed text-ink-soft">
-                        We support two methods of publishing trades: automated broker sync and manual journaling.
+                        We support <strong>broker-verified publishing only</strong> (Upstox, Angel One, and Dhan). Manual P&amp;L entry has been retired to keep every leaderboard ranking trustworthy.
                       </p>
                     </div>
 
@@ -289,7 +289,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                         </span>
                         <div>
                           <h4 className="text-[14px] font-semibold text-foreground">
-                            Connect Your Broker (Upstox or Angel One)
+                            Connect Your Broker (Upstox, Angel One, or Dhan)
                           </h4>
                           <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
                             Navigate to <Link href="/publish" onClick={onClose} className="text-brand font-medium hover:underline">Publish P&amp;L</Link> and select your broker. You will be redirected to the official broker OAuth login page. Your login credentials and MPIN are entered directly on your broker&apos;s site and are never seen by our servers.
@@ -322,7 +322,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                             Earn the Verified Badge
                           </h4>
                           <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
-                            Trades synced directly from your broker carry the blue <strong>Verified P&amp;L</strong> badge across the Hall of Pain leaderboard and your public profile. Manual self-reported entries carry a subtle <em>Self-reported</em> tag to maintain transparency.
+                            Trades synced directly from your broker (Upstox, Angel One, or Dhan) carry the blue <strong>Verified P&amp;L</strong> badge and broker icon across the Hall of Pain leaderboard and your public profile. Manual self-reported entry is disabled so all figures remain 100% authentic.
                           </p>
                         </div>
                       </div>
@@ -433,7 +433,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                           In-Group Verified P&amp;L Publishing
                         </h4>
                         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
-                          Click <strong>Publish P&amp;L</strong> right inside any eligible group to sync your Upstox or Angel One realised P&amp;L (even if you connect your broker mid-chat, you return straight to the group) and share an interactive verified P&amp;L card that updates the group&apos;s cumulative verified P&amp;L leaderboard.
+                          Click <strong>Publish P&amp;L</strong> right inside any eligible group to sync your Upstox, Angel One, or Dhan realised P&amp;L (even if you connect your broker mid-chat, you return straight to the group) and share an interactive verified P&amp;L card that updates the group&apos;s cumulative verified P&amp;L leaderboard.
                         </p>
                       </div>
 
@@ -618,10 +618,10 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
 
                       <div className="rounded-lg border border-line bg-surface p-4">
                         <h4 className="text-[13.5px] font-semibold text-foreground">
-                          When will Zerodha Kite and Dhan be supported?
+                          When will Zerodha Kite be supported?
                         </h4>
                         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
-                          Zerodha Kite Connect and Dhan OAuth integrations are currently in active development and will be rolled out in upcoming updates.
+                          Zerodha Kite Connect is currently in active development. Upstox, Angel One, and Dhan are supported now.
                         </p>
                       </div>
                     </div>

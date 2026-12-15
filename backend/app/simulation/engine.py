@@ -281,7 +281,13 @@ async def ensure_cohort_seeded(db: AsyncSession) -> int:
             continue
 
         broker_str = persona_info["verified_broker"]
-        broker_enum = BrokerName.UPSTOX if broker_str == "Upstox" else BrokerName.ANGEL_ONE
+        broker_enum = (
+            BrokerName.UPSTOX
+            if broker_str == "Upstox"
+            else BrokerName.DHAN
+            if broker_str == "Dhan"
+            else BrokerName.ANGEL_ONE
+        )
 
         # Check existing link
         link_res = await db.execute(
@@ -329,16 +335,17 @@ async def ensure_cohort_seeded(db: AsyncSession) -> int:
             minute = random.randint(15, 55)
             created_dt = datetime(t_day.year, t_day.month, t_day.day, hour, minute, tzinfo=IST)
 
-            # 40% verified logic
-            is_verified_trader = bool(persona_info.get("verified_broker"))
-            record_verified = is_verified_trader and (random.random() < 0.88)
-            broker_name_str = persona_info.get("verified_broker") if record_verified else None
+            # Only verified broker trades are published
+            record_verified = True
+            broker_name_str = persona_info.get("verified_broker") or random.choice(
+                ["Upstox", "Angel One", "Dhan"]
+            )
             source_enum = (
                 PnLSource.UPSTOX
                 if broker_name_str == "Upstox"
+                else PnLSource.DHAN
+                if broker_name_str == "Dhan"
                 else PnLSource.ANGEL_ONE
-                if broker_name_str == "Angel One"
-                else PnLSource.MANUAL
             )
 
             rec = PnLRecord(
@@ -449,16 +456,17 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
 
             pnl, trades, _ = _generate_pnl(persona_info["archetype"], is_large_event=True)
 
-            # 40% verified logic based on persona
-            is_verified_trader = bool(persona_info.get("verified_broker"))
-            record_verified = is_verified_trader and (random.random() < 0.90)
-            broker_name_str = persona_info.get("verified_broker") if record_verified else None
+            # Only verified broker trades are published
+            record_verified = True
+            broker_name_str = persona_info.get("verified_broker") or random.choice(
+                ["Upstox", "Angel One", "Dhan"]
+            )
             source_enum = (
                 PnLSource.UPSTOX
                 if broker_name_str == "Upstox"
+                else PnLSource.DHAN
+                if broker_name_str == "Dhan"
                 else PnLSource.ANGEL_ONE
-                if broker_name_str == "Angel One"
-                else PnLSource.MANUAL
             )
 
             record = PnLRecord(

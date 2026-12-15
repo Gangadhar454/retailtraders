@@ -21,6 +21,7 @@ from app.schemas import (
 )
 from app.services.broker_base import BrokerError
 from app.services.angel_one import AngelOneClient, AngelOneTokenSet
+from app.services.dhan import DhanClient, DhanTokenSet
 from app.services.upstox import UpstoxClient
 from app.services.upstox import UpstoxTokenSet
 from app.services.zerodha import ZerodhaClient
@@ -63,6 +64,12 @@ def _broker_catalogue() -> list[BrokerOptionOut]:
             name="Angel One",
             status="available",
             detail="Connect with Angel One Publisher Login and fetch today's realised P&L.",
+        ),
+        BrokerOptionOut(
+            key="dhan",
+            name="Dhan",
+            status="available",
+            detail="Connect with DhanHQ and fetch today's realised P&L from your positions.",
         ),
     ]
 
@@ -227,7 +234,7 @@ async def unlink_broker(link_id: uuid.UUID, user: CurrentUser, db: DbSession) ->
 
 def _resolve_broker(
     broker: str,
-) -> tuple[BrokerName, UpstoxClient | ZerodhaClient | AngelOneClient]:
+) -> tuple[BrokerName, UpstoxClient | ZerodhaClient | AngelOneClient | DhanClient]:
     """Map a URL broker key to its enum and API client."""
     key = (broker or "").strip().lower()
     option = next((item for item in _broker_catalogue() if item.key == key), None)
@@ -243,6 +250,8 @@ def _resolve_broker(
         return BrokerName.ZERODHA, ZerodhaClient()
     if key == "angel_one":
         return BrokerName.ANGEL_ONE, AngelOneClient()
+    if key == "dhan":
+        return BrokerName.DHAN, DhanClient()
     raise HTTPException(status_code=501, detail=f"{option.name} is not available yet")
 
 
@@ -276,10 +285,10 @@ async def _link_broker_account(
     db: DbSession,
     user: User,
     broker_name: BrokerName,
-    client: UpstoxClient | ZerodhaClient | AngelOneClient,
+    client: UpstoxClient | ZerodhaClient | AngelOneClient | DhanClient,
     credential: str,
 ) -> LinkedBroker:
-    tokens: UpstoxTokenSet | ZerodhaTokenSet | AngelOneTokenSet = (
+    tokens: UpstoxTokenSet | ZerodhaTokenSet | AngelOneTokenSet | DhanTokenSet = (
         await client.exchange_code(credential)
     )
 
