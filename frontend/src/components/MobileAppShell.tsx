@@ -145,7 +145,7 @@ function formatMessagePreview(msg: Partial<DirectMessage>): string {
 }
 
 export function MobileAppShell() {
-  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const { user, isAuthenticated, loading: authLoading, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<AppTab>("pulse");
   const [inChatThread, setInChatThread] = useState(false);
   const [sentiment, setSentiment] = useState<Sentiment | null>(null);
@@ -920,14 +920,23 @@ export function MobileAppShell() {
         {activeTab === "pulse" && (
           <div className="h-full overflow-y-auto px-4 py-4 space-y-4">
             <section className="rounded-3xl bg-gradient-to-br from-[#0B1F44] via-[#102957] to-[#163D7A] p-5 text-white shadow-lg">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-200/85">
-                  India Retail Net P&amp;L Today
+                  {sentiment?.market_notice
+                    ? `India Retail Net P&L (${sentiment.date})`
+                    : "India Retail Net P&L Today"}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-0.5 text-[10.5px] font-semibold text-blue-100">
-                  {totalPnl >= 0 ? "▲" : "▼"} Live Pulse
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 px-2.5 py-0.5 text-[10.5px] font-semibold text-blue-100">
+                  {sentiment?.market_notice
+                    ? "Market Closed"
+                    : `${totalPnl >= 0 ? "▲" : "▼"} Live Pulse`}
                 </span>
               </div>
+              {sentiment?.market_notice && (
+                <div className="mt-2 rounded-xl border border-amber-300/30 bg-amber-400/15 px-3 py-1.5 text-[11px] font-medium text-amber-100">
+                  {sentiment.market_notice}
+                </div>
+              )}
 
               {sentimentLoading ? (
                 <div className="mt-3 space-y-3 animate-pulse">
@@ -1567,6 +1576,18 @@ export function MobileAppShell() {
                 >
                   Settings &amp; UPI
                 </Link>
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap(10);
+                      void logout();
+                    }}
+                    className="flex-1 rounded-2xl border border-loss/30 bg-loss-soft/50 py-2.5 text-center text-[13px] font-semibold text-loss active:scale-95 transition"
+                  >
+                    Log out
+                  </button>
+                )}
               </div>
             </div>
           </div>

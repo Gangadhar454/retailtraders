@@ -54,10 +54,17 @@ export function HeroKpiBanner({
       <div className="relative z-10 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         {/* Welcome Copy & First-Time Visitor CTA */}
         <div className="shrink-0 xl:max-w-[325px]">
-          <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            Live Market Pulse
-          </div>
+          {sentiment?.market_notice ? (
+            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-amber-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+              {sentiment.market_notice}
+            </div>
+          ) : (
+            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Live Market Pulse
+            </div>
+          )}
           <h1 className="text-[20px] font-bold tracking-tight text-white sm:text-[25px]">
             Welcome to <span className="text-[#60A5FA]">NetPnL</span>
           </h1>

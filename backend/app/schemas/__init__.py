@@ -349,6 +349,7 @@ class SentimentResponse(BaseModel):
     joined_today_count: int = 0
     pnl_delta_pct: float | None = None
     verified_delta_pct: float | None = None
+    market_notice: str | None = None
     updated_at: UtcDateTime
 
 

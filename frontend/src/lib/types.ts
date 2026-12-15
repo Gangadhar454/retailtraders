@@ -139,6 +139,7 @@ export interface Sentiment {
   joined_today_count?: number;
   pnl_delta_pct?: number | null;
   verified_delta_pct?: number | null;
+  market_notice?: string | null;
   updated_at: string;
 }
 

@@ -85,6 +85,49 @@ def _public(user: User) -> PublicUser:
     )
 
 
+async def _effective_display_day(
+    db: DbSession, requested_day: date | None
+) -> tuple[date, str | None]:
+    """Pick the active trading day to display.
+
+    On weekends, before 9:00 AM IST, or before the first trade of the day is
+    posted, falls back to the most recent trading session with P&L records
+    along with a clear user-facing market notice.
+    """
+    if requested_day is not None:
+        return requested_day, None
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    now_ist = datetime.now(ist)
+    today = now_ist.date()
+
+    has_today = await db.scalar(
+        select(PnLRecord.record_id)
+        .where(PnLRecord.date == today, PnLRecord.net_pnl != 0)
+        .limit(1)
+    )
+    if has_today is not None:
+        return today, None
+
+    latest_day = await db.scalar(
+        select(func.max(PnLRecord.date)).where(
+            PnLRecord.date < today,
+            PnLRecord.net_pnl != 0,
+        )
+    )
+    if latest_day is None:
+        return today, None
+
+    label = latest_day.strftime("%a, %d %b")
+    if now_ist.weekday() >= 5:
+        notice = f"Markets are closed today · Showing {label} session"
+    elif now_ist.hour < 9:
+        notice = f"Markets open at 9:00 AM IST · Showing {label} session"
+    else:
+        notice = f"Waiting for today's trades · Showing {label} session"
+    return latest_day, notice
+
+
 @router.get("/sentiment", response_model=SentimentResponse)
 async def sentiment(
     response: Response,
@@ -92,9 +135,9 @@ async def sentiment(
     day: date | None = Query(default=None),
 ) -> SentimentResponse:
     """Aggregate the day's retail P&L into a single market-sentiment counter."""
-    target = day or calendar_day_for()
+    target, market_notice = await _effective_display_day(db, day)
     response.headers["Cache-Control"] = "public, s-maxage=15, stale-while-revalidate=60"
-    cache_key = f"sentiment:{target.isoformat()}"
+    cache_key = f"sentiment:{target.isoformat()}:{int(bool(market_notice))}"
     cached = await _rcache_get(cache_key, SentimentResponse)
     if cached is not None:
         return cached
@@ -228,6 +271,7 @@ async def sentiment(
         joined_today_count=int(joined_today_count or 0),
         pnl_delta_pct=pnl_delta_pct,
         verified_delta_pct=verified_delta_pct,
+        market_notice=market_notice,
         updated_at=datetime.now(timezone.utc),
     )
     await _rcache_set(cache_key, res, ttl=20)
@@ -317,6 +361,8 @@ async def leaderboard(
     x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
 ) -> LeaderboardResponse:
     target_for_cache = day or calendar_day_for()
+    if scope == "today" and day is None:
+        target_for_cache, _ = await _effective_display_day(db, None)
     is_public_cacheable = (
         current_user is None and not following_only and not x_client_id
     )
@@ -483,7 +529,7 @@ async def leaderboard(
             await _rcache_set(lb_cache_key, res_cum, ttl=20)
         return res_cum
 
-    target = day or calendar_day_for()
+    target = target_for_cache if scope == "today" and day is None else (day or calendar_day_for())
 
     query = (
         select(PnLRecord)
