@@ -115,7 +115,9 @@ class Settings(BaseSettings):
     site_name: str = "NetPnL"
 
     # --- Background sync --------------------------------------------------
-    sync_enabled: bool = True
+    # Disabled by default: users explicitly fetch/refresh their own P&L so
+    # background sweeps never overwrite a post's timestamp or auto-publish.
+    sync_enabled: bool = False
     sync_interval_minutes: int = 30
 
     # --- Admin Console & Market Simulation --------------------------------

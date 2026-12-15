@@ -21,14 +21,13 @@ export function HeroKpiBanner({
   tradersInProfitPct,
 }: HeroKpiBannerProps) {
   const { isAuthenticated } = useAuth();
-  const todayPnl = sentiment?.net_pnl_total ?? 0;
   const verifiedTotal =
-    verifiedPnlToday ?? sentiment?.verified_net_pnl ?? 0;
+    verifiedPnlToday ?? sentiment?.verified_net_pnl ?? sentiment?.net_pnl_total ?? 0;
   const activeTraders =
     sentiment?.total_users_count ?? sentiment?.trader_count ?? 0;
   const joinedToday = sentiment?.joined_today_count ?? 0;
-  const pnlDeltaPct = sentiment?.pnl_delta_pct ?? null;
-  const verifiedDeltaPct = sentiment?.verified_delta_pct ?? null;
+  const verifiedDeltaPct =
+    sentiment?.verified_delta_pct ?? sentiment?.pnl_delta_pct ?? null;
 
   const computedWinPct =
     tradersInProfitPct ??
@@ -106,57 +105,9 @@ export function HeroKpiBanner({
           )}
         </div>
 
-        {/* 4 Floating White KPI Cards (1-col <420px, 2x2 420px+, 4-col lg+) */}
-        <div className="grid flex-1 grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 sm:gap-3 lg:grid-cols-4">
-          {/* 1. Today's Community P&L */}
-          <div className="flex flex-col gap-1.5 rounded-xl bg-white/95 backdrop-blur-sm p-2.5 text-slate-900 shadow-md sm:flex-row sm:items-start sm:gap-3 sm:p-3.5 dark:bg-surface/95 dark:text-foreground">
-            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-blue-50 text-[#1D63ED] sm:h-10 sm:w-10 dark:bg-brand-soft">
-              <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 sm:h-6 sm:w-6">
-                <rect x="4" y="14" width="3.5" height="6" rx="0.8" fill="#1E40AF" />
-                <rect x="9.5" y="10" width="3.5" height="10" rx="0.8" fill="#1D63ED" />
-                <rect x="15" y="6" width="3.5" height="14" rx="0.8" fill="#0F9960" />
-                <path
-                  d="M4 11l5.5-4.5 3.5 2L19 3.5m0 0h-3.5m3.5 0V7"
-                  stroke="#0F9960"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-[10.5px] font-semibold text-slate-500 sm:text-[11.5px] dark:text-muted">
-                Today&apos;s Community P&amp;L
-              </p>
-              <div className="mt-0.5 text-[15px] font-bold leading-tight sm:text-[18px]">
-                {loading && !sentiment ? (
-                  <span className="inline-block h-5 w-20 animate-pulse rounded bg-slate-200 sm:w-24 dark:bg-surface-sunken" />
-                ) : (
-                  <AnimatedNumber
-                    value={todayPnl}
-                    signed={false}
-                    className={`numeric ${
-                      pnlTone(todayPnl) === "loss"
-                        ? "text-loss"
-                        : "text-profit"
-                    }`}
-                  />
-                )}
-              </div>
-              {pnlDeltaPct !== null && (
-                <p
-                  className={`mt-0.5 text-[10.5px] font-semibold sm:text-[11px] ${
-                    pnlDeltaPct >= 0 ? "text-profit" : "text-loss"
-                  }`}
-                >
-                  {pnlDeltaPct >= 0 ? "\u25B2 +" : "\u25BC "}
-                  {pnlDeltaPct.toFixed(1)}%
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* 2. Verified P&L */}
+        {/* 3 Floating White KPI Cards (1-col <420px, 3-col sm+) */}
+        <div className="grid flex-1 grid-cols-1 gap-2.5 min-[420px]:grid-cols-3 sm:gap-3">
+          {/* 1. Verified P&L */}
           <div className="flex flex-col gap-1.5 rounded-xl bg-white/95 backdrop-blur-sm p-2.5 text-slate-900 shadow-md sm:flex-row sm:items-start sm:gap-3 sm:p-3.5 dark:bg-surface/95 dark:text-foreground">
             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-emerald-50 text-[#0F9960] sm:h-10 sm:w-10 dark:bg-profit-soft">
               <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 sm:h-6 sm:w-6">

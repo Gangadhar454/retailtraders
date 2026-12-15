@@ -200,6 +200,11 @@ async def _recalculate_daily_record(
         )
         db.add(record)
     else:
+        changed = (
+            round(float(record.net_pnl or 0.0), 2) != round(float(net_pnl), 2)
+            or int(record.trade_count or 0) != int(trade_count)
+            or (record.broker_source or None) != (", ".join(broker_names) or None)
+        )
         record.net_pnl = net_pnl
         record.is_verified = is_verified
         record.broker_source = ", ".join(broker_names) or None
@@ -209,7 +214,8 @@ async def _recalculate_daily_record(
         record.manual_net_pnl = manual_pnl or None
         record.manual_trade_count = manual_trades if has_manual else 0
         record.has_manual_entry = has_manual
-        record.created_at = datetime.now(timezone.utc)
+        if changed:
+            record.created_at = datetime.now(timezone.utc)
 
     await db.flush()
     return record

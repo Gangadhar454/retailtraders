@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
+import { BrokerIcon } from "@/components/BrokerIcon";
 import { PostReactions } from "@/components/PostReactions";
 import { TopPerformerSpotlight } from "@/components/TopPerformerSpotlight";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -152,10 +153,9 @@ function FeedPostCard({
               {(entry.is_verified || entry.user.is_verified_publisher) && (
                 <VerifiedBadge size="sm" label="" />
               )}
+              <BrokerIcon brokerSource={entry.broker_source} size="sm" />
               <span className="text-muted">
-                {entry.is_verified
-                  ? "shared verified P&L"
-                  : "published today's P&L"}
+                shared verified P&amp;L
               </span>
               <span className="text-muted">&middot;</span>
               <span className="text-[11.5px] text-muted">

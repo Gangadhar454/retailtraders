@@ -533,7 +533,9 @@ export function Nav() {
               <button
                 type="button"
                 onClick={() => setUserMenuOpen((prev) => !prev)}
-                className="flex items-center gap-2 rounded-full border border-white/20 bg-white/10 py-1 pl-1 pr-2.5 transition-all hover:bg-white/20 cursor-pointer select-none"
+                aria-label={`${user.display_name} account menu`}
+                title={user.display_name}
+                className="flex items-center gap-1 rounded-full border border-white/20 bg-white/10 p-0.5 pr-1.5 transition-all hover:bg-white/20 cursor-pointer select-none"
                 aria-expanded={userMenuOpen}
                 aria-haspopup="true"
               >
@@ -555,9 +557,6 @@ export function Nav() {
                     {initials(user.display_name)}
                   </span>
                 )}
-                <span className="hidden max-w-24 truncate text-[12.5px] font-semibold text-white xl:inline">
-                  {user.display_name}
-                </span>
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
