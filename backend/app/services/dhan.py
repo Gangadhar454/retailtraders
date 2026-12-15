@@ -62,37 +62,74 @@ class DhanClient:
         self,
         api_key: str | None = None,
         api_secret: str | None = None,
+        client_id: str | None = None,
     ):
         self.api_key = api_key or settings.dhan_api_key
         self.api_secret = api_secret or settings.dhan_api_secret
+        self.client_id = client_id or settings.dhan_client_id
         self.redirect_uri = settings.dhan_redirect_uri
         self.api_base = settings.dhan_api_base.rstrip("/")
         self.auth_base = settings.dhan_auth_base.rstrip("/")
 
     @property
     def is_configured(self) -> bool:
-        return bool(self.api_key and self.api_secret)
+        return bool(self.api_key and self.api_secret and self.client_id)
 
     def build_authorization_url(self, state: str, api_base: str | None = None) -> str:
-        """Build the DhanHQ consent login URL."""
-        from urllib.parse import urlencode
+        raise DhanError(
+            "Use build_authorization_url_async for DhanHQ consent generation.",
+            status_code=500,
+        )
 
+    async def build_authorization_url_async(
+        self, state: str, api_base: str | None = None
+    ) -> str:
+        """Generate a one-time consentAppId via DhanHQ v2 and return the login URL."""
         if not self.is_configured:
             raise DhanError(
-                "Dhan is not set up on this deployment yet. The Dhan API key "
-                "and secret have to be added on the server before traders can "
-                "connect.",
+                "Dhan is not set up on this deployment yet. DHAN_API_KEY, "
+                "DHAN_API_SECRET, and DHAN_CLIENT_ID must be added on the server.",
                 status_code=503,
             )
 
-        query = urlencode(
-            {
-                "consentAppId": self.api_key,
-                "redirect_url": self.redirect_uri,
-                "state": state,
-            }
-        )
-        return f"{self.auth_base}/login/consentApp-login?{query}"
+        headers = {
+            "Accept": "application/json",
+            "app_id": self.api_key,
+            "app_secret": self.api_secret,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as http:
+                resp = await http.post(
+                    f"{self.auth_base}/app/generate-consent",
+                    params={"client_id": self.client_id},
+                    headers=headers,
+                )
+        except httpx.HTTPError as exc:
+            logger.exception("Dhan generate-consent transport error: %s", exc)
+            raise DhanError("Could not reach Dhan to start login.") from exc
+
+        if resp.status_code >= 400:
+            logger.warning(
+                "Dhan generate-consent failed: status=%s body=%s",
+                resp.status_code,
+                resp.text[:300],
+            )
+            raise DhanError(
+                f"Dhan rejected consent generation ({resp.status_code}). Check API key, secret, and client ID.",
+                status_code=502,
+                detail=resp.text[:300],
+            )
+
+        data: dict[str, Any] = resp.json() if resp.content else {}
+        consent_app_id = data.get("consentAppId")
+        if not consent_app_id:
+            raise DhanError(
+                "Dhan did not return a consentAppId.",
+                status_code=502,
+                detail=str(data)[:300],
+            )
+
+        return f"{self.auth_base}/login/consentApp-login?consentAppId={consent_app_id}"
 
     async def exchange_code(self, token_id: str) -> DhanTokenSet:
         """Exchange DhanHQ tokenId from callback for a session access token."""

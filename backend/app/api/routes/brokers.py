@@ -106,7 +106,10 @@ async def start_broker_link(
 
     api_base = str(request.base_url).rstrip("/")
     try:
-        authorization_url = client.build_authorization_url(state, api_base)
+        if isinstance(client, DhanClient):
+            authorization_url = await client.build_authorization_url_async(state, api_base)
+        else:
+            authorization_url = client.build_authorization_url(state, api_base)
     except BrokerError as exc:
         state_row = await db.scalar(select(OAuthState).where(OAuthState.state == state))
         if state_row is not None:
@@ -125,7 +128,14 @@ async def broker_callback(
     broker: str, payload: BrokerCallbackRequest, db: DbSession, user: CurrentUser
 ) -> LinkedBrokerOut:
     broker_name, client = _resolve_broker(broker)
-    state_row = await db.scalar(select(OAuthState).where(OAuthState.state == payload.state))
+    if broker_name == BrokerName.DHAN and payload.state == "dhan_callback":
+        state_row = await db.scalar(
+            select(OAuthState)
+            .where(OAuthState.user_id == user.user_id)
+            .order_by(OAuthState.created_at.desc())
+        )
+    else:
+        state_row = await db.scalar(select(OAuthState).where(OAuthState.state == payload.state))
     if state_row is None:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
     if state_row.user_id != user.user_id:

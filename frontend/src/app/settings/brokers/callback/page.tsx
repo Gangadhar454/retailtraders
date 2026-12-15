@@ -80,22 +80,34 @@ function CallbackInner() {
 
   const brokerParam = (searchParams.get("broker") ?? "").toLowerCase();
   const requestToken = searchParams.get("request_token");
+  const tokenId = searchParams.get("tokenId");
   const code = searchParams.get("code");
-  const state = searchParams.get("state");
+  const state =
+    searchParams.get("state") ||
+    (brokerParam === "dhan" || tokenId ? "dhan_callback" : null);
   const oauthError = searchParams.get("error");
   const connected = searchParams.get("connected") === "1";
 
   // Kite has no top-level state parameter, so the broker key rides along in
-  // redirect_params; Upstox callbacks are identified by their `code`.
+  // redirect_params; Dhan returns `tokenId`; Upstox callbacks use `code`.
   const broker =
     brokerParam === "zerodha" || requestToken
       ? "zerodha"
-      : brokerParam === "angel_one"
-        ? "angel_one"
-        : "upstox";
+      : brokerParam === "dhan" || tokenId
+        ? "dhan"
+        : brokerParam === "angel_one"
+          ? "angel_one"
+          : "upstox";
   const brokerLabel =
-    broker === "zerodha" ? "Zerodha" : broker === "angel_one" ? "Angel One" : "Upstox";
-  const credential = broker === "zerodha" ? requestToken : code;
+    broker === "zerodha"
+      ? "Zerodha"
+      : broker === "dhan"
+        ? "Dhan"
+        : broker === "angel_one"
+          ? "Angel One"
+          : "Upstox";
+  const credential =
+    broker === "zerodha" ? requestToken : broker === "dhan" ? tokenId : code;
 
   useEffect(() => {
     if (started.current) return;

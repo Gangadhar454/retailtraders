@@ -88,6 +88,7 @@ class Settings(BaseSettings):
     # --- DhanHQ v2 --------------------------------------------------------
     dhan_api_key: str = ""
     dhan_api_secret: str = ""
+    dhan_client_id: str = ""
     dhan_redirect_uri: str = "http://localhost:3000/settings/brokers/callback?broker=dhan"
     dhan_api_base: str = "https://api.dhan.co/v2"
     dhan_auth_base: str = "https://auth.dhan.co"
