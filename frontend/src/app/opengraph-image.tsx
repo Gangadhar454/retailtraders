@@ -54,7 +54,6 @@ export default async function OpenGraphImage() {
 
   const netPnl = sentiment?.net_pnl_total ?? 0;
   const traderCount = sentiment?.trader_count ?? 0;
-  const verifiedCount = sentiment?.verified_count ?? 0;
   const profitableCount = sentiment?.profitable_count ?? 0;
   const winPct =
     traderCount > 0 ? Math.round((profitableCount / traderCount) * 100) : 0;
@@ -218,7 +217,7 @@ export default async function OpenGraphImage() {
                   fontWeight: 600,
                 }}
               >
-                {hasStats ? "TODAY'S COMMUNITY P&L" : "BROKER-VERIFIED P&L"}
+                {hasStats ? "TODAY'S VERIFIED P&L" : "BROKER-VERIFIED P&L"}
               </span>
               <span
                 style={{
@@ -296,7 +295,7 @@ export default async function OpenGraphImage() {
                 }}
               >
                 {hasStats
-                  ? `${traderCount.toLocaleString("en-IN")} (${verifiedCount} Verified)`
+                  ? `${traderCount.toLocaleString("en-IN")} Verified`
                   : "Real-Time Rooms"}
               </span>
             </div>

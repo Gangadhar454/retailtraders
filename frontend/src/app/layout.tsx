@@ -62,12 +62,21 @@ export const metadata: Metadata = {
     description:
       "Broker-verified daily P&L, live trader leaderboard, and real-time community chat for Indian retail traders.",
     type: "website",
+    images: [
+      {
+        url: "https://retailtraders.in/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "NetPnL — India's Retail Trader Community, Broker-Verified Daily P&L & Live Sentiment",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "NetPnL — Did Retail Traders Gain or Lose Today?",
     description:
       "Broker-verified daily P&L, live retail sentiment, and real-time trader chat for Indian retail traders.",
+    images: ["https://retailtraders.in/og-image.png"],
   },
 };
 
