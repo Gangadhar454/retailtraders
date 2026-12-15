@@ -199,7 +199,14 @@ export function MobileAppShell() {
     if (typeof window === "undefined") return;
     const t = setTimeout(() => {
       try {
-        window.sessionStorage.setItem("netpnl_mobile_app", "1");
+        const isNativeAndroid = Boolean(
+          (window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid,
+        );
+        if (isNativeAndroid) {
+          window.sessionStorage.setItem("netpnl_mobile_app", "1");
+        } else {
+          window.sessionStorage.removeItem("netpnl_mobile_app");
+        }
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           setIsOffline(true);
         }

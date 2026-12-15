@@ -280,6 +280,7 @@ async def sentiment(
 
 @router.get("/dashboard-summary", response_model=DashboardSummaryResponse)
 async def dashboard_summary(
+    response: Response,
     db: DbSession,
     current_user: OptionalUser = None,
     verified_only: bool | None = Query(default=None),
@@ -289,11 +290,14 @@ async def dashboard_summary(
     x_client_id: str | None = Header(default=None, alias="X-Client-Id"),
 ) -> DashboardSummaryResponse:
     """Single-round-trip endpoint returning Hero KPIs, Top 5 All-Time, Top 5 Today, and initial Feed."""
-    sent = await sentiment(db=db, day=None)
+    if current_user is None and not following_only and not x_client_id:
+        response.headers["Cache-Control"] = "public, s-maxage=15, stale-while-revalidate=60"
+    sent = await sentiment(response=response, db=db, day=None)
 
     all_time_entries = _cache_get("top5:all_time:verified")
     if all_time_entries is None:
         all_time_res = await leaderboard(
+            response=response,
             db=db,
             current_user=None,
             day=None,
@@ -311,6 +315,7 @@ async def dashboard_summary(
     today_entries = _cache_get("top5:today:verified")
     if today_entries is None:
         today_res = await leaderboard(
+            response=response,
             db=db,
             current_user=None,
             day=None,
@@ -326,6 +331,7 @@ async def dashboard_summary(
         _cache_set("top5:today:verified", today_entries)
 
     feed_res = await leaderboard(
+        response=response,
         db=db,
         current_user=current_user,
         day=None,

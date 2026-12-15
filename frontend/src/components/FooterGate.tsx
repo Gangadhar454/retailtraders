@@ -9,9 +9,8 @@ function subscribeNoop() {
 
 function getIsMobileApp(): boolean {
   if (typeof window === "undefined") return false;
-  return (
-    window.sessionStorage.getItem("netpnl_mobile_app") === "1" ||
-    Boolean((window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid)
+  return Boolean(
+    (window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid,
   );
 }
 

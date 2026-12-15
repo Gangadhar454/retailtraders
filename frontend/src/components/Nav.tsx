@@ -199,16 +199,23 @@ export function Nav() {
     }
   }
 
-  const inMobileApp =
+  const isNativeAndroid =
     typeof window !== "undefined" &&
-    (window.sessionStorage.getItem("netpnl_mobile_app") === "1" ||
-      Boolean((window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid));
+    Boolean((window as unknown as { NetPnLAndroid?: unknown }).NetPnLAndroid);
+
+  if (typeof window !== "undefined" && !isNativeAndroid) {
+    try {
+      window.sessionStorage.removeItem("netpnl_mobile_app");
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   if (pathname?.startsWith("/app")) {
     return null;
   }
 
-  if (inMobileApp) {
+  if (isNativeAndroid) {
     return (
       <header className="sticky top-0 z-50 bg-[#0B1F44] pt-[max(0.45rem,env(safe-area-inset-top))] text-white shadow-sm">
         <div className="flex h-13 items-center justify-between px-4">
