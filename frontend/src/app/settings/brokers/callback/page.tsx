@@ -78,9 +78,12 @@ function CallbackInner() {
   const [message, setMessage] = useState("Completing your broker connection…");
   const started = useRef(false);
 
-  const brokerParam = (searchParams.get("broker") ?? "").toLowerCase();
+  const rawBrokerParam = searchParams.get("broker") ?? "";
+  const brokerParam = rawBrokerParam.toLowerCase().split("?")[0];
+  const embeddedTokenId =
+    rawBrokerParam.match(/[?&]tokenId=([^&]+)/i)?.[1] ?? null;
   const requestToken = searchParams.get("request_token");
-  const tokenId = searchParams.get("tokenId");
+  const tokenId = searchParams.get("tokenId") ?? embeddedTokenId;
   const code = searchParams.get("code");
   const state =
     searchParams.get("state") ||
