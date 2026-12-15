@@ -35,13 +35,7 @@ function LeaderboardContent() {
       : "today";
 
   const initialFilter: LeaderboardFilter =
-    paramVerified === "true"
-      ? "verified"
-      : paramVerified === "false"
-        ? "unverified"
-        : paramVerified === "following"
-          ? "following"
-          : "all";
+    paramVerified === "following" ? "following" : "all";
 
   const initialSort: LeaderboardSort =
     paramSort === "recent" || paramSort === "worst" || paramSort === "best"
@@ -73,12 +67,6 @@ function LeaderboardContent() {
     () =>
       publicApi.leaderboard({
         scope,
-        verifiedOnly:
-          filter === "verified"
-            ? true
-            : filter === "unverified"
-              ? false
-              : undefined,
         followingOnly: filter === "following" ? true : undefined,
         sort,
         limit: LEADERBOARD_PAGE_SIZE,
@@ -125,12 +113,6 @@ function LeaderboardContent() {
     try {
       const result = await publicApi.leaderboard({
         scope,
-        verifiedOnly:
-          filter === "verified"
-            ? true
-            : filter === "unverified"
-              ? false
-              : undefined,
         followingOnly: filter === "following" ? true : undefined,
         sort,
         limit: LEADERBOARD_PAGE_SIZE,

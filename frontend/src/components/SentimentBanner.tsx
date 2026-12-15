@@ -169,14 +169,6 @@ export function SentimentBanner({
         </div>
         <div className="bg-surface">
           <StatCell
-            label="Unverified"
-            value={formatCompact(sentiment?.unverified_net_pnl ?? 0)}
-            tone={pnlTone(sentiment?.unverified_net_pnl ?? 0)}
-            hint={`${sentiment?.unverified_count ?? 0} self-reported`}
-          />
-        </div>
-        <div className="bg-surface">
-          <StatCell
             label="Avg / trader"
             value={`₹${formatCompact(sentiment?.average_pnl ?? 0)}`}
             tone={pnlTone(sentiment?.average_pnl ?? 0)}

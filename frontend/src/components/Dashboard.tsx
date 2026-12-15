@@ -61,7 +61,6 @@ export function Dashboard() {
   const loadSummary = useCallback(
     () =>
       publicApi.dashboardSummary({
-        verifiedOnly: filter === "verified" ? true : undefined,
         followingOnly: filter === "following" ? true : undefined,
         sort,
         feedLimit: FEED_PAGE_SIZE,
@@ -118,7 +117,6 @@ export function Dashboard() {
     try {
       const result = await publicApi.leaderboard({
         scope: "today",
-        verifiedOnly: filter === "verified" ? true : undefined,
         followingOnly: filter === "following" ? true : undefined,
         sort,
         limit: FEED_PAGE_SIZE,

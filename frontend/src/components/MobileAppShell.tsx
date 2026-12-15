@@ -180,7 +180,6 @@ export function MobileAppShell() {
   const [feedItems, setFeedItems] = useState<LeaderboardEntry[]>([]);
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedSort, setFeedSort] = useState<"recent" | "best" | "worst">("recent");
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [pulseSearch, setPulseSearch] = useState("");
   const [pulseResults, setPulseResults] = useState<PublicUser[]>([]);
   const [pulseSearching, setPulseSearching] = useState(false);
@@ -278,7 +277,7 @@ export function MobileAppShell() {
     const prefetchAll = async () => {
       const [sentRes, feedRes, commRes] = await Promise.allSettled([
         publicApi.sentiment(),
-        publicApi.leaderboard({ scope: "today", sort: "recent", verifiedOnly: false }),
+        publicApi.leaderboard({ scope: "today", sort: "recent" }),
         communitiesApi.list(),
       ]);
       if (cancelled) return;
@@ -362,7 +361,6 @@ export function MobileAppShell() {
       .leaderboard({
         scope: "today",
         sort: feedSort,
-        verifiedOnly,
       })
       .then((data) => {
         if (!cancelled) {
@@ -376,7 +374,7 @@ export function MobileAppShell() {
     return () => {
       cancelled = true;
     };
-  }, [feedSort, verifiedOnly]);
+  }, [feedSort]);
 
   // Refresh communities when auth settles so is_member is accurate
   useEffect(() => {
@@ -1137,20 +1135,6 @@ export function MobileAppShell() {
                   {item.label}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap();
-                  setVerifiedOnly((v) => !v);
-                }}
-                className={`shrink-0 rounded-full px-4 py-2 text-[12.5px] font-semibold active:scale-95 transition ${
-                  verifiedOnly
-                    ? "border border-brand bg-brand-soft text-brand"
-                    : "border border-line bg-surface text-ink-soft"
-                }`}
-              >
-                ✓ Verified Only
-              </button>
             </div>
 
             {feedLoading && feedItems.length === 0 ? (
