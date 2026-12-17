@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   /**
    * The data layer is a live REST API polled from the browser, so there is
    * little to prerender. `cacheComponents` would only block the shell on
