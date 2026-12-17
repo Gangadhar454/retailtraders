@@ -21,7 +21,7 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
     RAYON_NUM_THREADS=1 \
     NODE_OPTIONS="--max-old-space-size=512"
 
-RUN npm run build
+RUN npm run build && rm -rf .next/cache && npm prune --omit=dev
 
 FROM node:24-alpine AS runner
 WORKDIR /app
