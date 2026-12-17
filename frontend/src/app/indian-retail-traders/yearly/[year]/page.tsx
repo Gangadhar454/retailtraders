@@ -1,0 +1,119 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import {
+  ReportKpiGrid,
+  TopTradersSection,
+  VerifyBrokerCtaBanner,
+  formatMonthLabel,
+} from "@/components/RetailTradersReportView";
+import { formatSignedINR } from "@/lib/format";
+import { fetchYearlyReport } from "@/lib/reportsApi";
+
+export const revalidate = 300;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ year: string }>;
+}): Promise<Metadata> {
+  const { year } = await params;
+  const data = /^\d{4}$/.test(year) ? await fetchYearlyReport(year) : null;
+  if (!data) {
+    return { title: "Yearly Report Not Found", robots: { index: false } };
+  }
+  const pnlStr = formatSignedINR(data.stats.net_pnl_total);
+  return {
+    title: `How Much Indian Retail Traders Gained or Lost in ${data.year} (${pnlStr})`,
+    description: `${data.year} annual report: ${data.stats.sessions_count} broker-verified sessions across ${data.stats.unique_traders} Indian retail traders with ${pnlStr} aggregate P&L.`,
+    alternates: { canonical: `/indian-retail-traders/yearly/${data.year}` },
+  };
+}
+
+export default async function YearlyReportPage({
+  params,
+}: {
+  params: Promise<{ year: string }>;
+}) {
+  const { year } = await params;
+  if (!/^\d{4}$/.test(year)) notFound();
+  const data = await fetchYearlyReport(year);
+  if (!data) notFound();
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+      <nav className="flex flex-wrap items-center gap-2 text-xs font-semibold text-muted">
+        <Link href="/indian-retail-traders" className="hover:text-brand">
+          Indian Retail Traders
+        </Link>
+        <span>/</span>
+        <span className="text-foreground">{data.year}</span>
+      </nav>
+
+      <header className="rounded-2xl border border-line bg-surface p-6 shadow-xs space-y-3">
+        <h1 className="text-2xl font-extrabold text-foreground sm:text-3xl">
+          How Much Did Indian Retail Traders Gain or Lose in {data.year}?
+        </h1>
+        <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
+          In <strong>{data.year}</strong>,{" "}
+          <strong>{data.stats.unique_traders.toLocaleString("en-IN")} broker-verified Indian retail traders</strong>{" "}
+          logged <strong>{data.stats.sessions_count.toLocaleString("en-IN")} sessions</strong> with an
+          aggregate net P&amp;L of{" "}
+          <strong className={data.stats.net_pnl_total >= 0 ? "text-profit" : "text-loss"}>
+            {formatSignedINR(data.stats.net_pnl_total)}
+          </strong>{" "}
+          ({data.stats.win_pct}% profitable sessions).
+        </p>
+      </header>
+
+      <ReportKpiGrid stats={data.stats} />
+
+      <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+        <h2 className="text-lg font-bold text-foreground">
+          Month-by-Month Breakdown ({data.year})
+        </h2>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-line text-xs uppercase text-muted">
+              <tr>
+                <th className="py-2 pr-4">Month</th>
+                <th className="py-2 pr-4">Sessions</th>
+                <th className="py-2 pr-4">Win Rate</th>
+                <th className="py-2 text-right">Net P&amp;L</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {data.months.map((m) => (
+                <tr key={m.month} className="hover:bg-surface-alt/50">
+                  <td className="py-2.5 pr-4 font-semibold">
+                    <Link
+                      href={`/indian-retail-traders/monthly/${m.month}`}
+                      className="text-brand hover:underline"
+                    >
+                      {formatMonthLabel(m.month)}
+                    </Link>
+                  </td>
+                  <td className="numeric py-2.5 pr-4 text-ink-soft">
+                    {m.sessions_count.toLocaleString("en-IN")}
+                  </td>
+                  <td className="numeric py-2.5 pr-4 text-ink-soft">{m.win_pct}%</td>
+                  <td
+                    className={`numeric py-2.5 text-right font-bold ${
+                      m.net_pnl_total >= 0 ? "text-profit" : "text-loss"
+                    }`}
+                  >
+                    {formatSignedINR(m.net_pnl_total)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <TopTradersSection traders={data.top_traders} heading={`Top Verified Traders in ${data.year}`} />
+      <VerifyBrokerCtaBanner />
+    </div>
+  );
+}

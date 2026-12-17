@@ -51,6 +51,15 @@ export function Footer() {
               &middot;
             </span>
             <Link
+              href="/indian-retail-traders"
+              className="transition-colors hover:text-foreground"
+            >
+              Retail Traders Report
+            </Link>
+            <span className="text-line-strong" aria-hidden>
+              &middot;
+            </span>
+            <Link
               href="/leaderboard"
               className="transition-colors hover:text-foreground"
             >
@@ -60,10 +69,37 @@ export function Footer() {
               &middot;
             </span>
             <Link
-              href="/publish"
+              href="/verify/upstox"
               className="transition-colors hover:text-foreground"
             >
-              Publish P&amp;L
+              Upstox
+            </Link>
+            <span className="text-line-strong" aria-hidden>
+              &middot;
+            </span>
+            <Link
+              href="/verify/angel-one"
+              className="transition-colors hover:text-foreground"
+            >
+              Angel One
+            </Link>
+            <span className="text-line-strong" aria-hidden>
+              &middot;
+            </span>
+            <Link
+              href="/verify/dhan"
+              className="transition-colors hover:text-foreground"
+            >
+              Dhan
+            </Link>
+            <span className="text-line-strong" aria-hidden>
+              &middot;
+            </span>
+            <Link
+              href="/compare/sensibull-verified-pnl-alternative"
+              className="transition-colors hover:text-foreground"
+            >
+              Sensibull Alternative
             </Link>
             <span className="text-line-strong" aria-hidden>
               &middot;

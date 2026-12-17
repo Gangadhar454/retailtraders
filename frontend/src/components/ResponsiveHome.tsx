@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 const MobileAppShell = dynamic(
   () => import("@/components/MobileAppShell").then((m) => m.MobileAppShell),
@@ -27,7 +27,7 @@ function getServerSnapshot(): boolean | null {
   return null;
 }
 
-export function ResponsiveHome() {
+export function ResponsiveHome({ serverFallback }: { serverFallback?: ReactNode }) {
   const isMobile = useSyncExternalStore(
     subscribeMedia,
     getIsMobileSnapshot,
@@ -36,9 +36,11 @@ export function ResponsiveHome() {
 
   if (isMobile === null) {
     return (
-      <div className="min-h-[100dvh] bg-canvas">
-        <div className="h-14 bg-[#0B1F44]" />
-      </div>
+      serverFallback ?? (
+        <div className="min-h-[100dvh] bg-canvas">
+          <div className="h-14 bg-[#0B1F44]" />
+        </div>
+      )
     );
   }
 

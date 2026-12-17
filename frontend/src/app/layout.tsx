@@ -25,6 +25,9 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://retailtraders.in"),
+  alternates: {
+    canonical: "./",
+  },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -39,43 +42,44 @@ export const metadata: Metadata = {
     apple: "/apple-touch-icon.png",
   },
   title: {
-    default: "NetPnL — India's Retail Trader Community & Daily P&L",
-    template: "%s · NetPnL",
+    default: "Retail traders (NetPnL) — Indian Retail Traders Verified P&L & Sentiment",
+    template: "%s · Retail traders (NetPnL)",
   },
   description:
-    "Did retail traders gain or lose today? A community space where Indian retail traders gather, share their daily trading P&L, and see how retail India traded today.",
+    "How much did Indian retail traders gain or lose today? Track 100% broker-verified daily, monthly & yearly P&L from Upstox, Angel One, and Dhan.",
   keywords: [
-    "retail traders",
-    "trading community",
-    "India",
-    "daily P&L",
-    "retail sentiment",
-    "trader leaderboard",
-    "Upstox",
-    "Zerodha",
-    "Angel One",
+    "Indian retail traders",
+    "how much retail traders lost",
+    "retail traders profit and loss India",
+    "verified P&L India",
+    "Upstox verified P&L",
+    "Angel One verified P&L",
+    "Dhan verified P&L",
+    "retail trader sentiment India",
+    "trader leaderboard India",
+    "NetPnL",
   ],
   openGraph: {
     url: "https://retailtraders.in",
-    siteName: "NetPnL",
-    title: "NetPnL — Did Retail Traders Gain or Lose Today?",
+    siteName: "Retail traders (NetPnL)",
+    title: "Retail traders — Did Indian Retail Traders Gain or Lose Today?",
     description:
-      "Broker-verified daily P&L, live trader leaderboard, and real-time community chat for Indian retail traders.",
+      "100% broker-verified daily, monthly & yearly P&L, live trader leaderboard, and real-time community chat for Indian retail traders.",
     type: "website",
     images: [
       {
         url: "https://retailtraders.in/og-image.png",
         width: 1200,
         height: 630,
-        alt: "NetPnL — India's Retail Trader Community, Broker-Verified Daily P&L & Live Sentiment",
+        alt: "Retail traders (NetPnL) — Broker-Verified Daily P&L & India Retail Sentiment",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "NetPnL — Did Retail Traders Gain or Lose Today?",
+    title: "Retail traders — Did Indian Retail Traders Gain or Lose Today?",
     description:
-      "Broker-verified daily P&L, live retail sentiment, and real-time trader chat for Indian retail traders.",
+      "100% broker-verified daily P&L, live retail sentiment, and real-time trader chat for Indian retail traders.",
     images: ["https://retailtraders.in/og-image.png"],
   },
 };
@@ -105,6 +109,32 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         />
       </head>
       <body className="flex min-h-full flex-col">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "Organization",
+                  name: "Retail traders (NetPnL)",
+                  url: "https://retailtraders.in",
+                  logo: "https://retailtraders.in/icons/icon-512.png",
+                },
+                {
+                  "@type": "WebSite",
+                  name: "Retail traders (NetPnL)",
+                  url: "https://retailtraders.in",
+                  potentialAction: {
+                    "@type": "SearchAction",
+                    target: "https://retailtraders.in/u/{search_term_string}",
+                    "query-input": "required name=search_term_string",
+                  },
+                },
+              ],
+            }),
+          }}
+        />
         <AuthProvider>
           <Nav />
           <main className="flex-1">{children}</main>

@@ -1,38 +1,28 @@
 import { ImageResponse } from "next/og";
 
-export const alt =
-  "NetPnL — India's Retail Trader Community, Broker-Verified Daily P&L & Live Sentiment";
-export const size = {
+export const OG_SIZE = {
   width: 1200,
   height: 630,
 };
-export const contentType = "image/png";
-export const revalidate = 300;
 
 interface SentimentPayload {
   net_pnl_total?: number;
   trader_count?: number;
-  verified_count?: number;
   profitable_count?: number;
 }
 
 function formatInrCompact(value: number): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? "-" : "+";
-  if (abs >= 1e7) {
-    return `${sign}₹${(abs / 1e7).toFixed(2)} Cr`;
-  }
-  if (abs >= 1e5) {
-    return `${sign}₹${(abs / 1e5).toFixed(2)} L`;
-  }
-  if (abs >= 1e3) {
-    return `${sign}₹${(abs / 1e3).toFixed(1)}K`;
-  }
+  if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(2)} Cr`;
+  if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(2)} L`;
+  if (abs >= 1e3) return `${sign}₹${(abs / 1e3).toFixed(1)}K`;
   return `${sign}₹${Math.round(abs).toLocaleString("en-IN")}`;
 }
 
 async function loadLiveSentiment(): Promise<SentimentPayload | null> {
   const apiBase =
+    process.env.INTERNAL_API_URL?.replace(/\/$/, "") ??
     process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
     "https://retailtraders.in";
   try {
@@ -47,7 +37,7 @@ async function loadLiveSentiment(): Promise<SentimentPayload | null> {
   }
 }
 
-export default async function OpenGraphImage() {
+export async function renderOgImage(): Promise<ImageResponse> {
   const sentiment = await loadLiveSentiment();
   const hasStats =
     sentiment !== null && typeof sentiment.trader_count === "number";
@@ -76,7 +66,6 @@ export default async function OpenGraphImage() {
           position: "relative",
         }}
       >
-        {/* Top bar: Brand + Live badge */}
         <div
           style={{
             display: "flex",
@@ -98,7 +87,6 @@ export default async function OpenGraphImage() {
                 fontSize: "26px",
                 fontWeight: 800,
                 color: "#FFFFFF",
-                boxShadow: "0 8px 24px rgba(29, 99, 237, 0.45)",
               }}
             >
               ₹
@@ -112,8 +100,8 @@ export default async function OpenGraphImage() {
                   letterSpacing: "-0.02em",
                 }}
               >
-                <span>Net</span>
-                <span style={{ color: "#60A5FA" }}>PnL</span>
+                <span>Retail</span>
+                <span style={{ color: "#60A5FA" }}>traders</span>
               </div>
               <span
                 style={{
@@ -154,7 +142,6 @@ export default async function OpenGraphImage() {
           </div>
         </div>
 
-        {/* Middle: Hero copy */}
         <div
           style={{
             display: "flex",
@@ -188,7 +175,6 @@ export default async function OpenGraphImage() {
           </div>
         </div>
 
-        {/* Bottom: 3 KPI cards + broker strip */}
         <div
           style={{
             display: "flex",
@@ -210,24 +196,14 @@ export default async function OpenGraphImage() {
                 border: "1px solid rgba(255, 255, 255, 0.14)",
               }}
             >
-              <span
-                style={{
-                  fontSize: "15px",
-                  color: "#94A3B8",
-                  fontWeight: 600,
-                }}
-              >
+              <span style={{ fontSize: "15px", color: "#94A3B8", fontWeight: 600 }}>
                 {hasStats ? "TODAY'S VERIFIED P&L" : "BROKER-VERIFIED P&L"}
               </span>
               <span
                 style={{
                   fontSize: "34px",
                   fontWeight: 800,
-                  color: hasStats
-                    ? isPositive
-                      ? "#34D399"
-                      : "#FB7185"
-                    : "#34D399",
+                  color: hasStats ? (isPositive ? "#34D399" : "#FB7185") : "#34D399",
                 }}
               >
                 {hasStats ? formatInrCompact(netPnl) : "100% Real Trades"}
@@ -246,22 +222,10 @@ export default async function OpenGraphImage() {
                 border: "1px solid rgba(255, 255, 255, 0.14)",
               }}
             >
-              <span
-                style={{
-                  fontSize: "15px",
-                  color: "#94A3B8",
-                  fontWeight: 600,
-                }}
-              >
+              <span style={{ fontSize: "15px", color: "#94A3B8", fontWeight: 600 }}>
                 {hasStats ? "PROFITABLE TRADERS" : "DAILY PULSE"}
               </span>
-              <span
-                style={{
-                  fontSize: "34px",
-                  fontWeight: 800,
-                  color: "#60A5FA",
-                }}
-              >
+              <span style={{ fontSize: "34px", fontWeight: 800, color: "#60A5FA" }}>
                 {hasStats ? `${winPct}% Green` : "Live Sentiment"}
               </span>
             </div>
@@ -278,22 +242,10 @@ export default async function OpenGraphImage() {
                 border: "1px solid rgba(255, 255, 255, 0.14)",
               }}
             >
-              <span
-                style={{
-                  fontSize: "15px",
-                  color: "#94A3B8",
-                  fontWeight: 600,
-                }}
-              >
+              <span style={{ fontSize: "15px", color: "#94A3B8", fontWeight: 600 }}>
                 {hasStats ? "TRADERS LOGGED TODAY" : "TRADER CHAT"}
               </span>
-              <span
-                style={{
-                  fontSize: "34px",
-                  fontWeight: 800,
-                  color: "#F8FAFC",
-                }}
-              >
+              <span style={{ fontSize: "34px", fontWeight: 800, color: "#F8FAFC" }}>
                 {hasStats
                   ? `${traderCount.toLocaleString("en-IN")} Verified`
                   : "Real-Time Rooms"}
@@ -311,16 +263,12 @@ export default async function OpenGraphImage() {
               fontWeight: 600,
             }}
           >
-            <span>Supports Zerodha · Upstox · Angel One · Dhan</span>
-            <span style={{ color: "#E2E8F0" }}>
-              Join at retailtraders.in →
-            </span>
+            <span>Supports Upstox · Angel One · Dhan</span>
+            <span style={{ color: "#E2E8F0" }}>Join at retailtraders.in →</span>
           </div>
         </div>
       </div>
     ),
-    {
-      ...size,
-    },
+    { ...OG_SIZE },
   );
 }

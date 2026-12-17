@@ -21,6 +21,7 @@ from app.api.routes import (
     media,
     messages,
     pnl,
+    reports,
     social,
     upi,
     users,
@@ -184,5 +185,5 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "database": database, "environment": settings.environment}
 
 
-for router_module in (auth, brokers, pnl, upi, leaderboard, users, admin, messages, social, media, communities):
+for router_module in (auth, brokers, pnl, upi, leaderboard, reports, users, admin, messages, social, media, communities):
     app.include_router(router_module.router, prefix=settings.api_prefix)

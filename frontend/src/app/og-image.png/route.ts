@@ -1,9 +1,9 @@
-import OpenGraphImage from "../opengraph-image";
+import { renderOgImage } from "@/lib/ogImage";
 
 export const revalidate = 300;
 
 export async function GET() {
-  const imageResponse = await OpenGraphImage();
+  const imageResponse = await renderOgImage();
   const buffer = await imageResponse.arrayBuffer();
 
   return new Response(buffer, {
