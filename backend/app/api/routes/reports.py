@@ -59,6 +59,7 @@ async def _aggregate_range(db: DbSession, start: date, end: date) -> dict:
                 func.sum(case((PnLRecord.net_pnl < 0, 1), else_=0)),
                 func.max(PnLRecord.net_pnl),
                 func.min(PnLRecord.net_pnl),
+                func.sum(PnLRecord.trade_count),
             )
             .join(PnLRecord.user)
             .where(
@@ -77,9 +78,15 @@ async def _aggregate_range(db: DbSession, start: date, end: date) -> dict:
     losing_count = int(row[4] or 0)
     biggest_gain = float(row[5] or 0.0)
     biggest_loss = float(row[6] or 0.0)
+    total_trades = int(row[7] or 0)
 
     win_pct = round((profitable_count / sessions_count) * 100, 1) if sessions_count else 0.0
     avg_pnl = round(total_pnl / sessions_count, 2) if sessions_count else 0.0
+
+    # Conservative discount-broker benchmark per completed round-trip trade:
+    # ~₹40 flat brokerage (₹20 buy + ₹20 sell) + ~₹35 avg STT, exchange, SEBI, stamp & GST
+    est_brokerage = round(total_trades * 40.0, 2)
+    est_stt_taxes = round(total_trades * 35.0, 2)
 
     return {
         "net_pnl_total": round(total_pnl, 2),
@@ -91,6 +98,9 @@ async def _aggregate_range(db: DbSession, start: date, end: date) -> dict:
         "average_pnl": avg_pnl,
         "biggest_gain": round(biggest_gain, 2),
         "biggest_loss": round(biggest_loss, 2),
+        "total_trades": total_trades,
+        "est_brokerage": est_brokerage,
+        "est_stt_taxes": est_stt_taxes,
     }
 
 

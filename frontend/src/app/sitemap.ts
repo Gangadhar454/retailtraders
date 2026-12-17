@@ -11,6 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/`, lastModified: now, changeFrequency: "hourly", priority: 1.0 },
     { url: `${base}/indian-retail-traders`, lastModified: now, changeFrequency: "hourly", priority: 0.95 },
     { url: `${base}/indian-retail-traders/today`, lastModified: now, changeFrequency: "hourly", priority: 0.9 },
+    { url: `${base}/indian-retail-traders/stt-brokerage-tax-impact`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
     { url: `${base}/leaderboard`, lastModified: now, changeFrequency: "hourly", priority: 0.9 },
     { url: `${base}/community`, lastModified: now, changeFrequency: "daily", priority: 0.85 },
     { url: `${base}/verify/upstox`, lastModified: now, changeFrequency: "weekly", priority: 0.85 },

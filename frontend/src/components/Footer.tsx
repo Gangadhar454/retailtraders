@@ -60,6 +60,15 @@ export function Footer() {
               &middot;
             </span>
             <Link
+              href="/indian-retail-traders/stt-brokerage-tax-impact"
+              className="transition-colors hover:text-foreground"
+            >
+              STT &amp; Brokerage
+            </Link>
+            <span className="text-line-strong" aria-hidden>
+              &middot;
+            </span>
+            <Link
               href="/leaderboard"
               className="transition-colors hover:text-foreground"
             >

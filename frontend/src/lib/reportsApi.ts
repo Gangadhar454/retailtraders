@@ -13,6 +13,9 @@ export interface ReportStats {
   average_pnl: number;
   biggest_gain: number;
   biggest_loss: number;
+  total_trades?: number;
+  est_brokerage?: number;
+  est_stt_taxes?: number;
 }
 
 export interface ReportTraderRow {

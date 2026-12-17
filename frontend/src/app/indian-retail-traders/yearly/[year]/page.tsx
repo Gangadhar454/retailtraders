@@ -3,7 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
+  BrokerageSttRealityBox,
+  EditorialTakeaway,
   ReportKpiGrid,
+  ReportSentimentBar,
   TopTradersSection,
   VerifyBrokerCtaBanner,
   formatMonthLabel,
@@ -42,51 +45,64 @@ export default async function YearlyReportPage({
   if (!data) notFound();
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+    <article className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-8">
       <nav className="flex flex-wrap items-center gap-2 text-xs font-semibold text-muted">
         <Link href="/indian-retail-traders" className="hover:text-brand">
           Indian Retail Traders
         </Link>
         <span>/</span>
-        <span className="text-foreground">{data.year}</span>
+        <span className="text-foreground">{data.year} Annual Report</span>
       </nav>
 
-      <header className="rounded-2xl border border-line bg-surface p-6 shadow-xs space-y-3">
-        <h1 className="text-2xl font-extrabold text-foreground sm:text-3xl">
+      <header className="space-y-4 border-b border-line pb-6">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+          <span className="rounded-full bg-brand-soft px-3 py-1 uppercase tracking-wider text-brand">
+            Annual Transparency Report
+          </span>
+          <span className="text-muted">{data.year} · Broker-Verified</span>
+        </div>
+
+        <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl sm:leading-[1.15]">
           How Much Did Indian Retail Traders Gain or Lose in {data.year}?
         </h1>
-        <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
-          In <strong>{data.year}</strong>,{" "}
+
+        <EditorialTakeaway label={`${data.year} Annual Takeaway`}>
+          Across <strong>{data.year}</strong>,{" "}
           <strong>{data.stats.unique_traders.toLocaleString("en-IN")} broker-verified Indian retail traders</strong>{" "}
-          logged <strong>{data.stats.sessions_count.toLocaleString("en-IN")} sessions</strong> with an
-          aggregate net P&amp;L of{" "}
+          logged <strong>{data.stats.sessions_count.toLocaleString("en-IN")} sessions</strong>{" "}
+          with an aggregate net P&amp;L of{" "}
           <strong className={data.stats.net_pnl_total >= 0 ? "text-profit" : "text-loss"}>
             {formatSignedINR(data.stats.net_pnl_total)}
           </strong>{" "}
-          ({data.stats.win_pct}% profitable sessions).
-        </p>
+          and a <strong>{data.stats.win_pct}%</strong> session win rate.
+        </EditorialTakeaway>
       </header>
 
-      <ReportKpiGrid stats={data.stats} />
+      <section className="space-y-4">
+        <h2 className="text-xl font-extrabold text-foreground">Annual Sentiment &amp; Metrics</h2>
+        <ReportSentimentBar stats={data.stats} />
+        <ReportKpiGrid stats={data.stats} />
+        <BrokerageSttRealityBox stats={data.stats} periodLabel={`${data.year} YTD`} />
+      </section>
 
-      <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
-        <h2 className="text-lg font-bold text-foreground">
+      <section className="rounded-2xl border border-line bg-surface p-6 shadow-xs">
+        <h2 className="text-lg font-extrabold text-foreground">
           Month-by-Month Breakdown ({data.year})
         </h2>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-line text-xs uppercase text-muted">
+            <thead className="border-b border-line text-[11px] uppercase tracking-wider text-muted">
               <tr>
-                <th className="py-2 pr-4">Month</th>
-                <th className="py-2 pr-4">Sessions</th>
-                <th className="py-2 pr-4">Win Rate</th>
-                <th className="py-2 text-right">Net P&amp;L</th>
+                <th className="py-2.5 pr-4">Month</th>
+                <th className="py-2.5 pr-4">Sessions</th>
+                <th className="py-2.5 pr-4">Win Rate</th>
+                <th className="py-2.5 text-right">Net P&amp;L</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {data.months.map((m) => (
                 <tr key={m.month} className="hover:bg-surface-alt/50">
-                  <td className="py-2.5 pr-4 font-semibold">
+                  <td className="py-3 pr-4 font-semibold">
                     <Link
                       href={`/indian-retail-traders/monthly/${m.month}`}
                       className="text-brand hover:underline"
@@ -94,12 +110,22 @@ export default async function YearlyReportPage({
                       {formatMonthLabel(m.month)}
                     </Link>
                   </td>
-                  <td className="numeric py-2.5 pr-4 text-ink-soft">
+                  <td className="numeric py-3 pr-4 text-ink-soft">
                     {m.sessions_count.toLocaleString("en-IN")}
                   </td>
-                  <td className="numeric py-2.5 pr-4 text-ink-soft">{m.win_pct}%</td>
+                  <td className="py-3 pr-4">
+                    <span
+                      className={`numeric inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        m.win_pct >= 50
+                          ? "bg-profit-soft text-profit"
+                          : "bg-loss-soft text-loss"
+                      }`}
+                    >
+                      {m.win_pct}%
+                    </span>
+                  </td>
                   <td
-                    className={`numeric py-2.5 text-right font-bold ${
+                    className={`numeric py-3 text-right font-extrabold ${
                       m.net_pnl_total >= 0 ? "text-profit" : "text-loss"
                     }`}
                   >
@@ -114,6 +140,6 @@ export default async function YearlyReportPage({
 
       <TopTradersSection traders={data.top_traders} heading={`Top Verified Traders in ${data.year}`} />
       <VerifyBrokerCtaBanner />
-    </div>
+    </article>
   );
 }

@@ -3,7 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
+  BrokerageSttRealityBox,
+  EditorialTakeaway,
   ReportKpiGrid,
+  ReportSentimentBar,
   TopTradersSection,
   VerifyBrokerCtaBanner,
   formatDayLabel,
@@ -46,9 +49,10 @@ export default async function DailyReportPage({
 
   const label = formatDayLabel(data.date);
   const lossPct = Math.max(0, Math.round((100 - data.stats.win_pct) * 10) / 10);
+  const isPositiveDay = data.stats.net_pnl_total >= 0;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+    <article className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -96,26 +100,35 @@ export default async function DailyReportPage({
         <span className="text-foreground">{label}</span>
       </nav>
 
-      <header className="rounded-2xl border border-line bg-surface p-6 shadow-xs space-y-3">
-        <h1 className="text-2xl font-extrabold text-foreground sm:text-3xl">
+      <header className="space-y-4 border-b border-line pb-6">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+          <span className="rounded-full bg-brand-soft px-3 py-1 uppercase tracking-wider text-brand">
+            Daily Market Session Report
+          </span>
+          <span className="text-muted">Broker-Verified · IST</span>
+        </div>
+
+        <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl sm:leading-[1.15]">
           How Much Did Indian Retail Traders Gain or Lose on {label}?
         </h1>
-        <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
+
+        <EditorialTakeaway label="Session Summary">
           On <strong>{label}</strong>,{" "}
           <strong>{data.stats.unique_traders.toLocaleString("en-IN")} broker-verified Indian retail traders</strong>{" "}
           recorded a combined net P&amp;L of{" "}
-          <strong className={data.stats.net_pnl_total >= 0 ? "text-profit" : "text-loss"}>
+          <strong className={isPositiveDay ? "text-profit" : "text-loss"}>
             {formatSignedINR(data.stats.net_pnl_total)}
           </strong>{" "}
-          across {data.stats.sessions_count} sessions. <strong>{data.stats.win_pct}%</strong>{" "}
-          finished profitable and <strong>{lossPct}%</strong> finished in loss.
-        </p>
+          across {data.stats.sessions_count} sessions. Exactly{" "}
+          <strong>{data.stats.win_pct}%</strong> closed profitable while{" "}
+          <strong>{lossPct}%</strong> closed in loss.
+        </EditorialTakeaway>
 
         <div className="flex flex-wrap gap-2 pt-1 text-xs font-semibold">
           {data.prev_day && (
             <Link
               href={`/indian-retail-traders/daily/${data.prev_day}`}
-              className="rounded-lg border border-line bg-surface-alt px-3 py-1.5 hover:border-brand"
+              className="rounded-full border border-line bg-surface px-3.5 py-1.5 hover:border-brand"
             >
               ← Previous Session ({data.prev_day})
             </Link>
@@ -123,7 +136,7 @@ export default async function DailyReportPage({
           {data.next_day && (
             <Link
               href={`/indian-retail-traders/daily/${data.next_day}`}
-              className="rounded-lg border border-line bg-surface-alt px-3 py-1.5 hover:border-brand"
+              className="rounded-full border border-line bg-surface px-3.5 py-1.5 hover:border-brand"
             >
               Next Session ({data.next_day}) →
             </Link>
@@ -131,9 +144,28 @@ export default async function DailyReportPage({
         </div>
       </header>
 
-      <ReportKpiGrid stats={data.stats} />
+      <section className="space-y-4">
+        <h2 className="text-xl font-extrabold text-foreground">Session Breakdown</h2>
+        <ReportSentimentBar stats={data.stats} />
+        <ReportKpiGrid stats={data.stats} />
+
+        <div className="rounded-2xl border border-line bg-surface p-5 text-[15px] leading-7 text-ink-soft">
+          <p>
+            During this session, {data.stats.profitable_count} traders finished green while{" "}
+            {data.stats.losing_count} traders ended in drawdown. The highest single-day verified
+            gain reached{" "}
+            <strong className="text-profit">{formatSignedINR(data.stats.biggest_gain)}</strong>,
+            while the largest loss was{" "}
+            <strong className="text-loss">{formatSignedINR(data.stats.biggest_loss)}</strong>.
+            Every entry was pulled directly from Upstox, Angel One, or Dhan with zero manual
+            editing.
+          </p>
+        </div>
+      </section>
+
       <TopTradersSection traders={data.top_traders} heading={`Top Verified Traders on ${label}`} />
+      <BrokerageSttRealityBox stats={data.stats} periodLabel={label} />
       <VerifyBrokerCtaBanner />
-    </div>
+    </article>
   );
 }
