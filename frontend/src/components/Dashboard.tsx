@@ -9,6 +9,7 @@ import {
   type FeedFilter,
   type FeedSort,
 } from "@/components/CommunityFeed";
+import { DailyCampaignModal } from "@/components/DailyCampaignModal";
 import { DirectChatWindow } from "@/components/DirectChatWindow";
 import { HeroKpiBanner } from "@/components/HeroKpiBanner";
 import { MessagesPanel } from "@/components/MessagesPanel";
@@ -333,6 +334,7 @@ export function Dashboard() {
           )}
         </AnimatePresence>
       )}
+      <DailyCampaignModal />
     </div>
   );
 }

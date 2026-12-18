@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
+import { DailyCampaignModal } from "@/components/DailyCampaignModal";
 import { EditProfileModal } from "@/components/EditProfileModal";
 import { HowItWorksModal } from "@/components/HowItWorksModal";
 import { BrokerIcon } from "@/components/BrokerIcon";
@@ -1911,6 +1912,7 @@ export function MobileAppShell() {
           onClose={() => setEditProfileOpen(false)}
         />
       )}
+      <DailyCampaignModal onPublishClick={() => setActiveTab("publish")} />
     </div>
   );
 }
