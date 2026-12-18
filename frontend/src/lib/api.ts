@@ -666,6 +666,26 @@ export interface AdminUser {
   last_post_date?: string | null;
 }
 
+export interface AdminSimulatedTrader {
+  user_id: string;
+  username: string;
+  display_name: string;
+  today_pnl: number | null;
+  today_broker: string | null;
+}
+
+export interface AdminSimulatedPostResponse {
+  success: boolean;
+  is_update: boolean;
+  record_id: string;
+  user_id: string;
+  username: string;
+  display_name: string;
+  net_pnl: number;
+  broker_source: string;
+  date: string;
+}
+
 export interface BurstTrade {
   record_id: string;
   username: string;
@@ -753,6 +773,25 @@ export const adminApi = {
 
   realUsers: (token: string): Promise<AdminUser[]> =>
     apiFetch<AdminUser[]>("/api/v1/admin/real-users", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  simulatedTraders: (token: string): Promise<AdminSimulatedTrader[]> =>
+    apiFetch<AdminSimulatedTrader[]>("/api/v1/admin/simulated-traders", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  createSimulatedPost: (
+    token: string,
+    payload: {
+      user_id: string;
+      net_pnl: number;
+      broker: "upstox" | "angel_one" | "dhan";
+    },
+  ): Promise<AdminSimulatedPostResponse> =>
+    apiFetch<AdminSimulatedPostResponse>("/api/v1/admin/simulated-post", {
+      method: "POST",
+      body: payload,
       headers: { Authorization: `Bearer ${token}` },
     }),
 

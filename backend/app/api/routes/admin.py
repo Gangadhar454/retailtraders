@@ -6,10 +6,11 @@ and instant burst simulation controls.
 """
 from __future__ import annotations
 
+import random
 import secrets
 import uuid
-from datetime import date
-from typing import Annotated, Any
+from datetime import date, datetime, timezone
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -19,7 +20,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import DbSession, TokenDep
 from app.core.config import settings
 from app.core.security import create_access_token, decode_token
-from app.models import BrokerPnLDaily, PnLRecord, User
+from app.models import BrokerPnLDaily, PnLRecord, PnLSource, User
 from app.schemas import AdminUserOut, AdminUserPostingOut, UserBlockManualRequest
 from app.services.pnl_sync import calendar_day_for
 from app.simulation.engine import (
@@ -316,4 +317,124 @@ async def admin_toggle_manual_block(
         "user_id": str(user.user_id),
         "username": user.username,
         "is_manual_blocked": user.is_manual_blocked,
+    }
+
+
+class AdminSimulatedPostRequest(BaseModel):
+    user_id: uuid.UUID
+    net_pnl: float = Field(..., description="Net P&L amount in INR (positive or negative)")
+    broker: Literal["upstox", "angel_one", "dhan"] = "upstox"
+
+
+@router.get("/simulated-traders")
+async def get_simulated_traders(
+    admin: AdminDep,
+    db: DbSession,
+) -> list[dict[str, Any]]:
+    """Lists all stipulated/simulated traders for manual admin posting."""
+    today = calendar_day_for()
+    users = (
+        await db.scalars(
+            select(User)
+            .where(User.is_simulated.is_(True))
+            .order_by(User.display_name.asc(), User.username.asc())
+        )
+    ).all()
+
+    today_records = (
+        await db.scalars(
+            select(PnLRecord).where(
+                PnLRecord.is_simulated.is_(True),
+                PnLRecord.date == today,
+            )
+        )
+    ).all()
+    today_map = {r.user_id: r for r in today_records}
+
+    return [
+        {
+            "user_id": str(u.user_id),
+            "username": u.username,
+            "display_name": u.display_name,
+            "today_pnl": today_map[u.user_id].net_pnl if u.user_id in today_map else None,
+            "today_broker": today_map[u.user_id].broker_source if u.user_id in today_map else None,
+        }
+        for u in users
+    ]
+
+
+@router.post("/simulated-post")
+async def admin_create_simulated_post(
+    payload: AdminSimulatedPostRequest,
+    admin: AdminDep,
+    db: DbSession,
+) -> dict[str, Any]:
+    """Publishes or updates today's verified P&L for a chosen stipulated trader."""
+    user = await db.scalar(
+        select(User).where(User.user_id == payload.user_id, User.is_simulated.is_(True))
+    )
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stipulated trader not found",
+        )
+
+    broker_map = {
+        "upstox": PnLSource.UPSTOX,
+        "angel_one": PnLSource.ANGEL_ONE,
+        "dhan": PnLSource.DHAN,
+    }
+    source_enum = broker_map[payload.broker]
+    today = calendar_day_for()
+    now_utc = datetime.now(timezone.utc)
+    rounded_pnl = round(float(payload.net_pnl), 2)
+
+    existing = await db.scalar(
+        select(PnLRecord).where(
+            PnLRecord.user_id == user.user_id,
+            PnLRecord.date == today,
+        )
+    )
+    if existing:
+        existing.net_pnl = rounded_pnl
+        existing.is_verified = True
+        existing.broker_source = payload.broker
+        existing.source = source_enum
+        existing.has_manual_entry = False
+        existing.manual_net_pnl = None
+        existing.updated_at = now_utc
+        existing.created_at = now_utc
+        record = existing
+        is_update = True
+    else:
+        record = PnLRecord(
+            record_id=uuid.uuid4(),
+            user_id=user.user_id,
+            date=today,
+            net_pnl=rounded_pnl,
+            is_verified=True,
+            broker_source=payload.broker,
+            source=source_enum,
+            has_manual_entry=False,
+            manual_net_pnl=None,
+            trade_count=random.randint(2, 12),
+            notes=None,
+            is_simulated=True,
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        db.add(record)
+        is_update = False
+
+    await db.commit()
+    return {
+        "success": True,
+        "is_update": is_update,
+        "record_id": str(record.record_id),
+        "user_id": str(user.user_id),
+        "username": user.username,
+        "display_name": user.display_name,
+        "net_pnl": rounded_pnl,
+        "broker_source": payload.broker,
+        "date": str(today),
     }

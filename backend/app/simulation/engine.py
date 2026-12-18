@@ -91,33 +91,52 @@ def _generate_pnl(
 ) -> tuple[float, int, str | None]:
     """
     Generates realistic P&L amount and trade count based on trader archetype.
+    Includes daily market-regime variance and rare fat-tail profit/loss days
+    so top daily performers vary naturally instead of hitting a flat ceiling.
     Simulated posts do not include comments/notes.
     """
+    # Daily market-regime factor (varies across days: quiet vs trending/expiry days)
+    day_regime = random.Random(date.today().toordinal() * 31337).uniform(0.75, 1.35)
+
     if archetype == "options_seller":
-        # 68% win rate, steady small greens, occasional loss
+        # 68% win rate, steady small greens, occasional high-VIX win or loss
         is_profit = random.random() < 0.68
         if is_profit:
-            pnl = round(random.uniform(1200, 9500), 2)
+            if random.random() < 0.08:
+                pnl = round(random.uniform(12000, 38000) * day_regime, 2)
+            else:
+                pnl = round(random.uniform(1200, 11500), 2)
             trades = random.randint(2, 6)
         else:
-            pnl = round(-random.uniform(2500, 16000), 2)
+            pnl = round(-random.uniform(2500, 18000), 2)
             trades = random.randint(2, 6)
 
     elif archetype == "scalper":
-        # 52% win rate, tight stops, modest numbers
+        # 52% win rate, tight stops, occasional big momentum scalp day
         is_profit = random.random() < 0.52
         trades = random.randint(3, 10)
         if is_profit:
-            pnl = round(random.uniform(900, 6800), 2)
+            if random.random() < 0.10:
+                pnl = round(random.uniform(8500, 26000) * day_regime, 2)
+            else:
+                pnl = round(random.uniform(900, 8200), 2)
         else:
-            pnl = round(-random.uniform(700, 4800), 2)
+            pnl = round(-random.uniform(700, 5200), 2)
 
     elif archetype == "expiry_gambler":
-        # High volatility, loss-heavy, occasional windfall or Hall of Pain
+        # High volatility, loss-heavy, fat-tail windfalls or Hall of Pain
         is_profit = random.random() < 0.22
         trades = random.randint(6, 32)
         if is_profit:
-            pnl = round(random.uniform(8000, 52000), 2)
+            tail = random.random()
+            if tail < 0.05:
+                # Rare expiry jackpot
+                pnl = round(random.uniform(115000, 240000) * day_regime, 2)
+            elif tail < 0.20:
+                # Strong trend day
+                pnl = round(random.uniform(45000, 115000) * day_regime, 2)
+            else:
+                pnl = round(random.uniform(8000, 45000) * day_regime, 2)
         else:
             if is_large_event and random.random() < 0.15:
                 # Hall of pain loss
@@ -126,20 +145,26 @@ def _generate_pnl(
                 pnl = round(-random.uniform(3500, 26000), 2)
 
     elif archetype == "swing_trader":
-        # Lower trade count, balanced
+        # Lower trade count, balanced, occasional positional breakout
         is_profit = random.random() < 0.48
         trades = random.randint(1, 3)
         if is_profit:
-            pnl = round(random.uniform(3000, 18000), 2)
+            if random.random() < 0.12:
+                pnl = round(random.uniform(22000, 65000) * day_regime, 2)
+            else:
+                pnl = round(random.uniform(3000, 20000), 2)
         else:
-            pnl = round(-random.uniform(2000, 11000), 2)
+            pnl = round(-random.uniform(2000, 12000), 2)
 
     else:
         # Default options_buyer: ~86% loss rate (reflects retail market realities)
         is_profit = random.random() < 0.14
         trades = random.randint(4, 22)
         if is_profit:
-            pnl = round(random.uniform(1800, 24000), 2)
+            if random.random() < 0.12:
+                pnl = round(random.uniform(24000, 78000) * day_regime, 2)
+            else:
+                pnl = round(random.uniform(1800, 22000), 2)
         else:
             if random.random() < 0.08:
                 pnl = round(-random.uniform(25000, 65000), 2)

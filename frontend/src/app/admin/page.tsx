@@ -4,7 +4,18 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 
-import { adminApi, getAdminToken, setAdminToken, clearAdminToken, type AdminMetrics, type AdminPosting, type AdminUser, type BurstTrade } from "@/lib/api";
+import {
+  adminApi,
+  getAdminToken,
+  setAdminToken,
+  clearAdminToken,
+  type AdminMetrics,
+  type AdminPosting,
+  type AdminSimulatedPostResponse,
+  type AdminSimulatedTrader,
+  type AdminUser,
+  type BurstTrade,
+} from "@/lib/api";
 import { formatPostDateTime, formatSignedINR } from "@/lib/format";
 
 
@@ -35,6 +46,15 @@ export default function AdminPage() {
   const [bursting, setBursting] = useState(false);
   const [burstError, setBurstError] = useState<string | null>(null);
   const [burstResult, setBurstResult] = useState<BurstTrade[] | null>(null);
+
+  const [simTraders, setSimTraders] = useState<AdminSimulatedTrader[]>([]);
+  const [simTraderSearch, setSimTraderSearch] = useState("");
+  const [selectedSimUserId, setSelectedSimUserId] = useState<string>("");
+  const [simPnlInput, setSimPnlInput] = useState<string>("");
+  const [simBroker, setSimBroker] = useState<"upstox" | "angel_one" | "dhan">("upstox");
+  const [simPosting, setSimPosting] = useState(false);
+  const [simPostError, setSimPostError] = useState<string | null>(null);
+  const [simPostResult, setSimPostResult] = useState<AdminSimulatedPostResponse | null>(null);
 
   const [toggling, setToggling] = useState(false);
   const [purgeOpen, setPurgeOpen] = useState(false);
@@ -118,6 +138,49 @@ export default function AdminPage() {
       void loadRealUsers(token);
     }
   }, [token, loadRealUsers]);
+
+  const loadSimTraders = useCallback(async (authToken: string) => {
+    try {
+      const data = await adminApi.simulatedTraders(authToken);
+      setSimTraders(data);
+      setSelectedSimUserId((prev) => prev || (data[0]?.user_id ?? ""));
+    } catch {
+      // Retain existing state on transient fetch error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (token) {
+      void loadSimTraders(token);
+    }
+  }, [token, loadSimTraders]);
+
+  async function handleSimPost(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !selectedSimUserId) return;
+    const parsed = Number(simPnlInput.trim());
+    if (!Number.isFinite(parsed)) {
+      setSimPostError("Enter a valid numeric P&L value (e.g. 84500 or -12400).");
+      return;
+    }
+    setSimPosting(true);
+    setSimPostError(null);
+    setSimPostResult(null);
+    try {
+      const res = await adminApi.createSimulatedPost(token, {
+        user_id: selectedSimUserId,
+        net_pnl: parsed,
+        broker: simBroker,
+      });
+      setSimPostResult(res);
+      setSimPnlInput("");
+      await Promise.all([loadMetrics(token), loadSimTraders(token)]);
+    } catch (err) {
+      setSimPostError(err instanceof Error ? err.message : "Failed to publish stipulated P&L.");
+    } finally {
+      setSimPosting(false);
+    }
+  }
 
   async function handleToggleBlock(userId: string, blocked: boolean, username: string) {
     if (!token) return;
@@ -907,6 +970,133 @@ export default function AdminPage() {
       {/* -------------------------------------------------------------------- */}
       {/* INSTANT BURST ENGINE SECTION */}
       {/* -------------------------------------------------------------------- */}
+      {/* ─── Manual Stipulated Trader Post ───────────────────────────── */}
+      <section className="mt-8 card p-5 sm:p-6 border-brand/30 bg-surface">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="grid h-6 w-6 place-items-center rounded bg-brand/10 text-xs font-bold text-brand">
+                ₹
+              </span>
+              <h2 className="text-base font-bold text-foreground">
+                Post Stipulated Trader P&amp;L
+              </h2>
+            </div>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft max-w-2xl">
+              Select any stipulated trader, enter today&apos;s P&amp;L amount (profit or loss), choose a broker,
+              and publish immediately to the live feed &amp; leaderboard.
+            </p>
+          </div>
+          <span className="text-xs font-medium text-muted">
+            {simTraders.length} stipulated traders
+          </span>
+        </div>
+
+        {simPostError && (
+          <div className="mt-3 rounded-md border border-loss/30 bg-loss-soft p-2.5 text-xs text-loss">
+            {simPostError}
+          </div>
+        )}
+
+        {simPostResult && (
+          <div className="mt-3 rounded-md border border-profit/30 bg-profit-soft p-2.5 text-xs text-profit font-medium">
+            {simPostResult.is_update ? "Updated" : "Published"} today&apos;s P&amp;L for{" "}
+            <strong>{simPostResult.display_name}</strong> (@{simPostResult.username}):{" "}
+            <strong>{formatSignedINR(simPostResult.net_pnl)}</strong> via{" "}
+            <strong className="uppercase">{simPostResult.broker_source.replace("_", " ")}</strong>.
+          </div>
+        )}
+
+        <form onSubmit={handleSimPost} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+          <div className="sm:col-span-5">
+            <label className="mb-1 block text-xs font-semibold text-foreground">
+              Stipulated Trader
+            </label>
+            <input
+              type="text"
+              placeholder="Filter trader by name or @username..."
+              value={simTraderSearch}
+              onChange={(e) => {
+                const q = e.target.value;
+                setSimTraderSearch(q);
+                const lower = q.trim().toLowerCase();
+                const firstMatch = simTraders.find(
+                  (t) =>
+                    !lower ||
+                    t.display_name.toLowerCase().includes(lower) ||
+                    t.username.toLowerCase().includes(lower),
+                );
+                if (firstMatch) setSelectedSimUserId(firstMatch.user_id);
+              }}
+              className="input-base mb-1.5 h-8 w-full text-xs"
+            />
+            <select
+              value={selectedSimUserId}
+              onChange={(e) => setSelectedSimUserId(e.target.value)}
+              className="input-base h-9 w-full text-xs font-medium"
+              required
+            >
+              {simTraders
+                .filter((t) => {
+                  const lower = simTraderSearch.trim().toLowerCase();
+                  if (!lower) return true;
+                  return (
+                    t.display_name.toLowerCase().includes(lower) ||
+                    t.username.toLowerCase().includes(lower)
+                  );
+                })
+                .map((t) => (
+                  <option key={t.user_id} value={t.user_id}>
+                    {t.display_name} (@{t.username})
+                    {t.today_pnl !== null ? ` — Today: ${formatSignedINR(t.today_pnl)}` : ""}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-xs font-semibold text-foreground">
+              P&amp;L Amount (₹)
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              placeholder="e.g. 84500 or -12500"
+              value={simPnlInput}
+              onChange={(e) => setSimPnlInput(e.target.value)}
+              className="input-base h-9 w-full text-xs font-semibold"
+              required
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-foreground">
+              Broker
+            </label>
+            <select
+              value={simBroker}
+              onChange={(e) => setSimBroker(e.target.value as "upstox" | "angel_one" | "dhan")}
+              className="input-base h-9 w-full text-xs font-medium"
+            >
+              <option value="upstox">Upstox</option>
+              <option value="angel_one">Angel One</option>
+              <option value="dhan">Dhan</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={simPosting || !selectedSimUserId}
+              className="btn-base btn-primary h-9 w-full px-3 text-xs font-semibold shadow-sm active:scale-95"
+            >
+              {simPosting ? "Posting..." : "Post P&L"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* ─── Instant Burst Engine ────────────────────────────────────── */}
       <section className="mt-8 card p-5 sm:p-6 border-brand/30 bg-surface">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
