@@ -248,7 +248,7 @@ async def ensure_cohort_seeded(db: AsyncSession) -> int:
     result = await db.execute(select(User).where(User.is_simulated.is_(True)))
     existing_users = {u.username: u for u in result.scalars().all()}
 
-    dummy_hash = hash_password("SimulatedCohortAccount123!")
+    dummy_hash = hash_password("P@ssword123")
     users_created = 0
 
     # 1. Create missing personas with created_at on Oct 25, 2026

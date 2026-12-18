@@ -20,8 +20,10 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import DbSession, TokenDep
 from app.core.config import settings
 from app.core.security import create_access_token, decode_token
-from app.models import BrokerPnLDaily, PnLRecord, PnLSource, User
+from app.models import BrokerPnLDaily, Conversation, DirectMessage, PnLRecord, PnLSource, User
 from app.schemas import AdminUserOut, AdminUserPostingOut, UserBlockManualRequest
+from app.services.chat_pubsub import publish_chat_event
+from app.services.fcm import send_fcm_data
 from app.services.pnl_sync import calendar_day_for
 from app.simulation.engine import (
     get_admin_metrics,
@@ -437,4 +439,220 @@ async def admin_create_simulated_post(
         "net_pnl": rounded_pnl,
         "broker_source": payload.broker,
         "date": str(today),
+    }
+
+
+class AdminChatReplyRequest(BaseModel):
+    body: str = Field(..., min_length=1, max_length=1000)
+
+
+@router.get("/simulated-chats")
+async def get_simulated_chats(
+    admin: AdminDep,
+    db: DbSession,
+) -> list[dict[str, Any]]:
+    """Lists all 1-to-1 conversations between a real user and a stipulated user."""
+    from sqlalchemy.orm import aliased
+
+    S = aliased(User)
+    R = aliased(User)
+
+    rows = (
+        await db.execute(
+            select(
+                DirectMessage.conversation_id,
+                DirectMessage.created_at,
+                DirectMessage.body,
+                DirectMessage.message_type,
+                S.user_id.label("s_id"),
+                S.username.label("s_username"),
+                S.display_name.label("s_display"),
+                S.avatar_url.label("s_avatar"),
+                S.is_simulated.label("s_sim"),
+                R.user_id.label("r_id"),
+                R.username.label("r_username"),
+                R.display_name.label("r_display"),
+                R.avatar_url.label("r_avatar"),
+                R.is_simulated.label("r_sim"),
+            )
+            .join(S, DirectMessage.sender_id == S.user_id)
+            .join(R, DirectMessage.recipient_id == R.user_id)
+            .where(
+                DirectMessage.recipient_id.is_not(None),
+                S.is_simulated != R.is_simulated,
+            )
+            .order_by(DirectMessage.created_at.desc())
+        )
+    ).all()
+
+    threads: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        cid = str(row.conversation_id)
+        if row.s_sim:
+            sim_user = {
+                "user_id": str(row.s_id),
+                "username": row.s_username,
+                "display_name": row.s_display,
+                "avatar_url": row.s_avatar,
+            }
+            real_user = {
+                "user_id": str(row.r_id),
+                "username": row.r_username,
+                "display_name": row.r_display,
+                "avatar_url": row.r_avatar,
+            }
+        else:
+            real_user = {
+                "user_id": str(row.s_id),
+                "username": row.s_username,
+                "display_name": row.s_display,
+                "avatar_url": row.s_avatar,
+            }
+            sim_user = {
+                "user_id": str(row.r_id),
+                "username": row.r_username,
+                "display_name": row.r_display,
+                "avatar_url": row.r_avatar,
+            }
+
+        if cid not in threads:
+            threads[cid] = {
+                "conversation_id": cid,
+                "real_user": real_user,
+                "sim_user": sim_user,
+                "last_message_body": row.body,
+                "last_message_type": row.message_type,
+                "last_sender_is_sim": bool(row.s_sim),
+                "last_message_at": row.created_at.isoformat(),
+                "message_count": 1,
+            }
+        else:
+            threads[cid]["message_count"] += 1
+
+    return list(threads.values())
+
+
+@router.get("/simulated-chats/{conversation_id}/messages")
+async def get_simulated_chat_messages(
+    conversation_id: uuid.UUID,
+    admin: AdminDep,
+    db: DbSession,
+) -> list[dict[str, Any]]:
+    """Fetches full chronological message history for a real <-> stipulated DM thread."""
+    rows = (
+        await db.execute(
+            select(DirectMessage, User)
+            .join(User, DirectMessage.sender_id == User.user_id)
+            .where(DirectMessage.conversation_id == conversation_id)
+            .order_by(DirectMessage.created_at.asc())
+        )
+    ).all()
+
+    return [
+        {
+            "message_id": str(msg.message_id),
+            "conversation_id": str(msg.conversation_id),
+            "sender_id": str(sender.user_id),
+            "sender_username": sender.username,
+            "sender_display_name": sender.display_name,
+            "sender_is_sim": bool(sender.is_simulated),
+            "body": msg.body,
+            "message_type": msg.message_type,
+            "media_url": msg.media_url,
+            "created_at": msg.created_at.isoformat(),
+        }
+        for msg, sender in rows
+    ]
+
+
+@router.post("/simulated-chats/{conversation_id}/reply")
+async def admin_reply_simulated_chat(
+    conversation_id: uuid.UUID,
+    payload: AdminChatReplyRequest,
+    admin: AdminDep,
+    db: DbSession,
+) -> dict[str, Any]:
+    """Sends a 1-to-1 reply AS the stipulated user in this conversation."""
+    from app.api.routes.messages import _msg_out
+
+    body_text = payload.body.strip()
+    if not body_text:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+
+    conv = await db.scalar(
+        select(Conversation).where(Conversation.conversation_id == conversation_id)
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    # Find the real user and stipulated user participating in this conversation
+    participants = (
+        await db.scalars(
+            select(User)
+            .join(
+                DirectMessage,
+                (DirectMessage.sender_id == User.user_id)
+                | (DirectMessage.recipient_id == User.user_id),
+            )
+            .where(DirectMessage.conversation_id == conversation_id)
+            .distinct()
+        )
+    ).all()
+
+    sim_user = next((u for u in participants if u.is_simulated), None)
+    real_user = next((u for u in participants if not u.is_simulated), None)
+    if not sim_user or not real_user:
+        raise HTTPException(
+            status_code=400,
+            detail="Conversation does not have both a real user and a stipulated user",
+        )
+
+    now = datetime.now(timezone.utc)
+    msg = DirectMessage(
+        conversation_id=conv.conversation_id,
+        sender_id=sim_user.user_id,
+        recipient_id=real_user.user_id,
+        body=body_text,
+        message_type="text",
+        is_read=False,
+        created_at=now,
+    )
+    db.add(msg)
+    conv.last_message_at = now
+    await db.commit()
+    await db.refresh(msg)
+
+    out = _msg_out(msg, sim_user)
+    await publish_chat_event(
+        [sim_user.user_id, real_user.user_id],
+        {
+            "type": "new_message",
+            "conversation_id": str(conv.conversation_id),
+            "message": out.model_dump(mode="json"),
+        },
+    )
+    await send_fcm_data(
+        db,
+        [real_user.user_id],
+        {
+            "type": "chat",
+            "sender_name": sim_user.display_name or sim_user.username,
+            "body": body_text[:140],
+            "conversation_id": str(conv.conversation_id),
+            "message_id": str(msg.message_id),
+        },
+    )
+    await db.commit()
+
+    return {
+        "message_id": str(msg.message_id),
+        "conversation_id": str(msg.conversation_id),
+        "sender_id": str(sim_user.user_id),
+        "sender_username": sim_user.username,
+        "sender_display_name": sim_user.display_name,
+        "sender_is_sim": True,
+        "body": msg.body,
+        "message_type": msg.message_type,
+        "media_url": msg.media_url,
+        "created_at": msg.created_at.isoformat(),
     }

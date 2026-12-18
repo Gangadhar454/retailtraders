@@ -11,6 +11,8 @@ import {
   clearAdminToken,
   type AdminMetrics,
   type AdminPosting,
+  type AdminSimulatedChatMessage,
+  type AdminSimulatedChatThread,
   type AdminSimulatedPostResponse,
   type AdminSimulatedTrader,
   type AdminUser,
@@ -55,6 +57,15 @@ export default function AdminPage() {
   const [simPosting, setSimPosting] = useState(false);
   const [simPostError, setSimPostError] = useState<string | null>(null);
   const [simPostResult, setSimPostResult] = useState<AdminSimulatedPostResponse | null>(null);
+
+  const [simChats, setSimChats] = useState<AdminSimulatedChatThread[]>([]);
+  const [simChatsLoading, setSimChatsLoading] = useState(false);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeChatMsgs, setActiveChatMsgs] = useState<AdminSimulatedChatMessage[]>([]);
+  const [chatMsgsLoading, setChatMsgsLoading] = useState(false);
+  const [chatReplyText, setChatReplyText] = useState("");
+  const [chatReplySending, setChatReplySending] = useState(false);
+  const [chatReplyError, setChatReplyError] = useState<string | null>(null);
 
   const [toggling, setToggling] = useState(false);
   const [purgeOpen, setPurgeOpen] = useState(false);
@@ -154,6 +165,61 @@ export default function AdminPage() {
       void loadSimTraders(token);
     }
   }, [token, loadSimTraders]);
+
+  const loadSimChats = useCallback(async (authToken: string) => {
+    setSimChatsLoading(true);
+    try {
+      const threads = await adminApi.simulatedChats(authToken);
+      setSimChats(threads);
+      setActiveChatId((prev) => prev || (threads[0]?.conversation_id ?? null));
+    } catch {
+      // Retain existing threads on transient fetch error
+    } finally {
+      setSimChatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (token) {
+      void loadSimChats(token);
+    }
+  }, [token, loadSimChats]);
+
+  const loadChatMessages = useCallback(async (authToken: string, cid: string) => {
+    setChatMsgsLoading(true);
+    setChatReplyError(null);
+    try {
+      const msgs = await adminApi.simulatedChatMessages(authToken, cid);
+      setActiveChatMsgs(msgs);
+    } catch {
+      // Retain existing messages
+    } finally {
+      setChatMsgsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (token && activeChatId) {
+      void loadChatMessages(token, activeChatId);
+    }
+  }, [token, activeChatId, loadChatMessages]);
+
+  async function handleSendChatReply(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !activeChatId || !chatReplyText.trim()) return;
+    setChatReplySending(true);
+    setChatReplyError(null);
+    try {
+      const sent = await adminApi.replySimulatedChat(token, activeChatId, chatReplyText.trim());
+      setActiveChatMsgs((prev) => [...prev, sent]);
+      setChatReplyText("");
+      void loadSimChats(token);
+    } catch (err) {
+      setChatReplyError(err instanceof Error ? err.message : "Failed to send reply.");
+    } finally {
+      setChatReplySending(false);
+    }
+  }
 
   async function handleSimPost(e: FormEvent) {
     e.preventDefault();
@@ -1094,6 +1160,163 @@ export default function AdminPage() {
             </button>
           </div>
         </form>
+      </section>
+
+      {/* ─── Stipulated Traders Chat Room ────────────────────────────── */}
+      <section className="mt-8 card p-5 sm:p-6 border-brand/30 bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="grid h-6 w-6 place-items-center rounded bg-brand/10 text-xs font-bold text-brand">
+                💬
+              </span>
+              <h2 className="text-base font-bold text-foreground">
+                Stipulated Traders Chat Room
+              </h2>
+            </div>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft max-w-2xl">
+              View real users who messaged any stipulated trader and reply directly as that stipulated trader.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (token) {
+                void loadSimChats(token);
+                if (activeChatId) void loadChatMessages(token, activeChatId);
+              }
+            }}
+            className="btn-base border border-line bg-surface-alt px-3 py-1.5 text-xs font-medium hover:bg-surface"
+          >
+            {simChatsLoading ? "Refreshing..." : "Refresh Chats"}
+          </button>
+        </div>
+
+        {simChats.length === 0 ? (
+          <div className="rounded-lg border border-line bg-surface-alt/50 p-6 text-center text-xs text-muted">
+            {simChatsLoading ? "Loading conversations..." : "No 1-to-1 messages to stipulated traders yet."}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            {/* Thread List */}
+            <div className="lg:col-span-5 max-h-[420px] overflow-y-auto rounded-lg border border-line divide-y divide-line/60 bg-surface-alt/30">
+              {simChats.map((thread) => {
+                const isSelected = thread.conversation_id === activeChatId;
+                return (
+                  <button
+                    key={thread.conversation_id}
+                    type="button"
+                    onClick={() => setActiveChatId(thread.conversation_id)}
+                    className={`w-full text-left p-3 transition cursor-pointer ${
+                      isSelected ? "bg-brand-soft/60 border-l-2 border-l-brand" : "hover:bg-surface-alt"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground truncate">
+                        @{thread.real_user.username} → @{thread.sim_user.username}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-muted border border-line">
+                        {thread.message_count}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-ink-soft truncate">
+                      {thread.last_sender_is_sim ? `You (@${thread.sim_user.username}): ` : `@${thread.real_user.username}: `}
+                      {thread.last_message_body || `[${thread.last_message_type}]`}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-muted">
+                      {formatPostDateTime(thread.last_message_at)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Conversation & Reply Box */}
+            <div className="lg:col-span-7 flex flex-col rounded-lg border border-line bg-surface-alt/20 overflow-hidden h-[420px]">
+              {(() => {
+                const activeThread = simChats.find((t) => t.conversation_id === activeChatId);
+                if (!activeThread) {
+                  return (
+                    <div className="grid flex-1 place-items-center text-xs text-muted p-4">
+                      Select a conversation to view messages and reply.
+                    </div>
+                  );
+                }
+                return (
+                  <>
+                    <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5">
+                      <div className="text-xs">
+                        <span className="font-bold text-foreground">
+                          {activeThread.real_user.display_name} (@{activeThread.real_user.username})
+                        </span>
+                        <span className="mx-1.5 text-muted">↔</span>
+                        <span className="font-bold text-brand">
+                          {activeThread.sim_user.display_name} (@{activeThread.sim_user.username})
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        Replying as @{activeThread.sim_user.username}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+                      {chatMsgsLoading && activeChatMsgs.length === 0 ? (
+                        <p className="text-xs text-muted text-center py-6">Loading messages...</p>
+                      ) : (
+                        activeChatMsgs.map((m) => (
+                          <div
+                            key={m.message_id}
+                            className={`flex flex-col ${m.sender_is_sim ? "items-end" : "items-start"}`}
+                          >
+                            <span className="mb-0.5 text-[10px] text-muted">
+                              @{m.sender_username} • {formatPostDateTime(m.created_at)}
+                            </span>
+                            <div
+                              className={`max-w-[82%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                                m.sender_is_sim
+                                  ? "bg-brand text-white"
+                                  : "bg-surface border border-line text-foreground"
+                              }`}
+                            >
+                              {m.body || `[${m.message_type}]`}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {chatReplyError && (
+                      <div className="px-3 py-1.5 text-[11px] text-loss bg-loss-soft border-t border-loss/20">
+                        {chatReplyError}
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={handleSendChatReply}
+                      className="flex items-center gap-2 border-t border-line bg-surface p-2.5"
+                    >
+                      <input
+                        type="text"
+                        placeholder={`Reply as @${activeThread.sim_user.username}...`}
+                        value={chatReplyText}
+                        onChange={(e) => setChatReplyText(e.target.value)}
+                        className="input-base h-9 flex-1 text-xs"
+                        disabled={chatReplySending}
+                      />
+                      <button
+                        type="submit"
+                        disabled={chatReplySending || !chatReplyText.trim()}
+                        className="btn-base btn-primary h-9 px-4 text-xs font-semibold"
+                      >
+                        {chatReplySending ? "Sending..." : "Send"}
+                      </button>
+                    </form>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* ─── Instant Burst Engine ────────────────────────────────────── */}

@@ -686,6 +686,37 @@ export interface AdminSimulatedPostResponse {
   date: string;
 }
 
+export interface AdminSimulatedChatParticipant {
+  user_id: string;
+  username: string;
+  display_name: string;
+  avatar_url?: string | null;
+}
+
+export interface AdminSimulatedChatThread {
+  conversation_id: string;
+  real_user: AdminSimulatedChatParticipant;
+  sim_user: AdminSimulatedChatParticipant;
+  last_message_body: string;
+  last_message_type: string;
+  last_sender_is_sim: boolean;
+  last_message_at: string;
+  message_count: number;
+}
+
+export interface AdminSimulatedChatMessage {
+  message_id: string;
+  conversation_id: string;
+  sender_id: string;
+  sender_username: string;
+  sender_display_name: string;
+  sender_is_sim: boolean;
+  body: string;
+  message_type: string;
+  media_url?: string | null;
+  created_at: string;
+}
+
 export interface BurstTrade {
   record_id: string;
   username: string;
@@ -794,6 +825,36 @@ export const adminApi = {
       body: payload,
       headers: { Authorization: `Bearer ${token}` },
     }),
+
+  simulatedChats: (token: string): Promise<AdminSimulatedChatThread[]> =>
+    apiFetch<AdminSimulatedChatThread[]>("/api/v1/admin/simulated-chats", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  simulatedChatMessages: (
+    token: string,
+    conversationId: string,
+  ): Promise<AdminSimulatedChatMessage[]> =>
+    apiFetch<AdminSimulatedChatMessage[]>(
+      `/api/v1/admin/simulated-chats/${conversationId}/messages`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
+  replySimulatedChat: (
+    token: string,
+    conversationId: string,
+    body: string,
+  ): Promise<AdminSimulatedChatMessage> =>
+    apiFetch<AdminSimulatedChatMessage>(
+      `/api/v1/admin/simulated-chats/${conversationId}/reply`,
+      {
+        method: "POST",
+        body: { body },
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
 
   toggleUserManualBlock: (
     token: string,
