@@ -184,6 +184,7 @@ export function MobileAppShell() {
   // Pulse / Feed tab state
   const [feedItems, setFeedItems] = useState<LeaderboardEntry[]>([]);
   const [feedLoading, setFeedLoading] = useState(true);
+  const [feedScope, setFeedScope] = useState<"today" | "cumulative">("today");
   const [feedSort, setFeedSort] = useState<"recent" | "best" | "worst">("recent");
   const [pulseSearch, setPulseSearch] = useState("");
   const [pulseResults, setPulseResults] = useState<PublicUser[]>([]);
@@ -366,12 +367,12 @@ export function MobileAppShell() {
     };
   }, []);
 
-  // Refresh feed silently when sort/filter changes (keep existing items visible!)
+  // Refresh feed silently when scope/sort changes (keep existing items visible!)
   useEffect(() => {
     let cancelled = false;
     publicApi
       .leaderboard({
-        scope: "today",
+        scope: feedScope,
         sort: feedSort,
       })
       .then((data) => {
@@ -386,7 +387,7 @@ export function MobileAppShell() {
     return () => {
       cancelled = true;
     };
-  }, [feedSort]);
+  }, [feedScope, feedSort]);
 
   // Refresh communities when auth settles so is_member is accurate
   useEffect(() => {
@@ -776,6 +777,7 @@ export function MobileAppShell() {
   };
 
   const totalPnl = sentiment?.net_pnl_total ?? 0;
+  const sinceLaunchPnl = sentiment?.since_launch_net_pnl ?? 0;
   const verifiedCount = sentiment?.verified_count ?? 0;
   const activeTraders = sentiment?.total_users_count ?? sentiment?.trader_count ?? 0;
   const winPct =
@@ -1150,17 +1152,32 @@ export function MobileAppShell() {
                     />
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <div className="mt-4 grid grid-cols-3 gap-2">
+                    <div className="rounded-2xl bg-white/10 p-2.5">
+                      <span className="block text-[10px] text-blue-200/80">Overall P&amp;L</span>
+                      <span
+                        className={`mt-0.5 block font-mono tabular-nums text-[13px] font-bold ${
+                          sinceLaunchPnl > 0
+                            ? "text-emerald-300"
+                            : sinceLaunchPnl < 0
+                              ? "text-rose-300"
+                              : "text-white"
+                        }`}
+                      >
+                        {formatSignedCompact(sinceLaunchPnl)}
+                      </span>
+                    </div>
+
                     <div className="rounded-2xl bg-white/10 p-2.5">
                       <span className="block text-[10px] text-blue-200/80">Verified Posts</span>
-                      <span className="mt-0.5 block font-mono tabular-nums text-[14px] font-bold text-white">
+                      <span className="mt-0.5 block font-mono tabular-nums text-[13px] font-bold text-white">
                         {verifiedCount}
                       </span>
                     </div>
 
                     <div className="rounded-2xl bg-white/10 p-2.5">
                       <span className="block text-[10px] text-blue-200/80">Active Traders</span>
-                      <span className="mt-0.5 block font-mono tabular-nums text-[14px] font-bold text-white">
+                      <span className="mt-0.5 block font-mono tabular-nums text-[13px] font-bold text-white">
                         {activeTraders}
                       </span>
                     </div>
@@ -1273,6 +1290,32 @@ export function MobileAppShell() {
             </div>
 
             <InstallAppBanner />
+
+            {/* Today vs Overall Scope Toggle */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-surface p-1">
+              {(
+                [
+                  { id: "today", label: "Today's P&L" },
+                  { id: "cumulative", label: "Overall P&L" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setFeedScope(tab.id);
+                  }}
+                  className={`rounded-xl py-1.5 text-[12px] font-bold transition cursor-pointer ${
+                    feedScope === tab.id
+                      ? "bg-brand text-white shadow-xs"
+                      : "text-ink-soft hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
             <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
               {(
