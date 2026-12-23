@@ -17,6 +17,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/verify/upstox`, lastModified: now, changeFrequency: "weekly", priority: 0.85 },
     { url: `${base}/verify/angel-one`, lastModified: now, changeFrequency: "weekly", priority: 0.85 },
     { url: `${base}/verify/dhan`, lastModified: now, changeFrequency: "weekly", priority: 0.85 },
+    { url: `${base}/dhan-verified-pnl`, lastModified: now, changeFrequency: "daily", priority: 0.8 },
+    { url: `${base}/upstox-verified-pnl`, lastModified: now, changeFrequency: "daily", priority: 0.8 },
+    { url: `${base}/angel-one-verified-pnl`, lastModified: now, changeFrequency: "daily", priority: 0.8 },
+    {
+      url: `${base}/sensibull-verified-pnl-alternative`,
+      lastModified: now,
+      changeFrequency: "daily",
+      priority: 0.8,
+    },
     {
       url: `${base}/compare/sensibull-verified-pnl-alternative`,
       lastModified: now,

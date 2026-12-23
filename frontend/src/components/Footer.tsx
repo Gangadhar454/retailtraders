@@ -149,6 +149,33 @@ export function Footer() {
           </nav>
         </div>
 
+        {/* Verified P&L by Broker SEO Links */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-2.5 text-[11.5px] text-ink-soft">
+          <span className="font-semibold text-foreground">Verified P&amp;L by Broker:</span>
+          <Link href="/dhan-verified-pnl" className="transition-colors hover:text-foreground">
+            Dhan Verified P&amp;L
+          </Link>
+          <span className="text-line-strong" aria-hidden>&middot;</span>
+          <Link href="/upstox-verified-pnl" className="transition-colors hover:text-foreground">
+            Upstox Verified P&amp;L
+          </Link>
+          <span className="text-line-strong" aria-hidden>&middot;</span>
+          <Link href="/angel-one-verified-pnl" className="transition-colors hover:text-foreground">
+            Angel One Verified P&amp;L
+          </Link>
+          <span className="text-line-strong" aria-hidden>&middot;</span>
+          <Link
+            href="/sensibull-verified-pnl-alternative"
+            className="transition-colors hover:text-foreground"
+          >
+            Sensibull Alternative
+          </Link>
+          <span className="text-line-strong" aria-hidden>&middot;</span>
+          <Link href="/leaderboard" className="transition-colors hover:text-foreground">
+            Top Verified Traders
+          </Link>
+        </div>
+
         {/* Bottom compact line: Regulatory Disclaimer & Copyright */}
         <div className="mt-3 flex flex-col gap-1.5 border-t border-line/60 pt-2.5 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-1.5 leading-normal">
