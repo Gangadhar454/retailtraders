@@ -28,10 +28,11 @@ export function usePolling<T>(
   intervalMs = 30_000,
   enabled = true,
   requestKey = "",
+  initialData: T | null = null,
 ): PolledState<T> {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(initialData);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(true);
+  const [pending, setPending] = useState(initialData == null);
   const [refreshing, setRefreshing] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);

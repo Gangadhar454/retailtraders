@@ -6,13 +6,13 @@ import { fetchSeoFeedAndSentiment } from "@/lib/seoFeed";
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: "Dhan Verified P&L — Share Live Broker-Verified Trades | RetailTraders.in",
+  title: "Dhan Verified P&L — Share Live Broker-Verified Trades",
   description:
     "Verify and share your Dhan P&L online with zero manual entry. View live Dhan verified traders, 3D performance maps, and authentic daily outcomes on RetailTraders.in.",
   keywords: ["Dhan verified P&L", "Dhan P&L", "DhanHQ verified P&L", "RetailTraders.in"],
   alternates: { canonical: "https://retailtraders.in/dhan-verified-pnl" },
   openGraph: {
-    title: "Dhan Verified P&L — Share Live Broker-Verified Trades | RetailTraders.in",
+    title: "Dhan Verified P&L — Share Live Broker-Verified Trades",
     description:
       "Verify and share your Dhan P&L online with zero manual entry. View live Dhan verified traders, 3D performance maps, and authentic daily outcomes on RetailTraders.in.",
     url: "https://retailtraders.in/dhan-verified-pnl",
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dhan Verified P&L — Share Live Broker-Verified Trades | RetailTraders.in",
+    title: "Dhan Verified P&L — Share Live Broker-Verified Trades",
     description:
       "Verify and share your Dhan P&L online with zero manual entry. View live Dhan verified traders, 3D performance maps, and authentic daily outcomes on RetailTraders.in.",
   },

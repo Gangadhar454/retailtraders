@@ -7,13 +7,21 @@ import {
   EditorialTakeaway,
   ReportKpiGrid,
   ReportSentimentBar,
+  SampleCoverageNote,
   TopTradersSection,
   VerifyBrokerCtaBanner,
   formatDayLabel,
   formatMonthLabel,
 } from "@/components/RetailTradersReportView";
+import {
+  FrictionCompare,
+  OutcomeDonut,
+  PnlColumnChart,
+  WinRateBars,
+} from "@/components/ReportCharts";
 import { formatSignedINR } from "@/lib/format";
 import { fetchMonthlyReport } from "@/lib/reportsApi";
+import { pageMetadata } from "@/lib/seo";
 
 export const revalidate = 120;
 
@@ -30,11 +38,11 @@ export async function generateMetadata({
   }
   const label = formatMonthLabel(data.month);
   const pnlStr = formatSignedINR(data.stats.net_pnl_total);
-  return {
+  return pageMetadata({
     title: `Indian Retail Traders P&L — ${label} Report (${pnlStr})`,
     description: `${label} report: ${data.stats.sessions_count} broker-verified sessions across ${data.stats.unique_traders} Indian retail traders with ${pnlStr} aggregate P&L (${data.stats.win_pct}% profitable).`,
-    alternates: { canonical: `/indian-retail-traders/monthly/${data.month}` },
-  };
+    path: `/indian-retail-traders/monthly/${data.month}`,
+  });
 }
 
 export default async function MonthlyReportPage({
@@ -49,6 +57,13 @@ export default async function MonthlyReportPage({
   if (!data) notFound();
 
   const label = formatMonthLabel(data.month);
+  const dayPoints = [...data.days].reverse().map((d) => ({
+    key: d.date,
+    label: d.date.slice(8),
+    value: d.net_pnl_total,
+    href: `/indian-retail-traders/daily/${d.date}`,
+    secondary: d.win_pct,
+  }));
 
   return (
     <article className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-8">
@@ -89,13 +104,38 @@ export default async function MonthlyReportPage({
           ({data.green_days} net-positive market days vs {data.red_days} net-negative days, and a{" "}
           <strong>{data.stats.win_pct}%</strong> session win rate).
         </EditorialTakeaway>
+        <SampleCoverageNote traders={data.stats.unique_traders} />
       </header>
 
       <section className="space-y-4">
         <h2 className="text-xl font-extrabold text-foreground">Monthly Sentiment &amp; Metrics</h2>
         <ReportSentimentBar stats={data.stats} />
+        <OutcomeDonut
+          profitable={data.stats.profitable_count}
+          losing={data.stats.losing_count}
+          winPct={data.stats.win_pct}
+          title={`${label} win / loss split`}
+        />
         <ReportKpiGrid stats={data.stats} />
+        {dayPoints.length > 1 && (
+          <>
+            <PnlColumnChart
+              points={dayPoints}
+              title={`${label} daily aggregate P&L`}
+              caption="Green days vs red days across the month"
+            />
+            <WinRateBars points={dayPoints} title={`${label} daily win rate`} />
+          </>
+        )}
         <BrokerageSttRealityBox stats={data.stats} periodLabel={label} />
+        {(data.stats.est_brokerage || data.stats.est_stt_taxes) && (
+          <FrictionCompare
+            netPnl={data.stats.net_pnl_total}
+            brokerage={data.stats.est_brokerage ?? 0}
+            taxes={data.stats.est_stt_taxes ?? 0}
+            periodLabel={label}
+          />
+        )}
       </section>
 
       <section className="rounded-2xl border border-line bg-surface p-6 shadow-xs">

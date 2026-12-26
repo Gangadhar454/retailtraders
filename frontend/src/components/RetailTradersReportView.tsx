@@ -25,6 +25,17 @@ export function formatDayLabel(iso: string): string {
   });
 }
 
+export function SampleCoverageNote({ traders }: { traders?: number | null }) {
+  return (
+    <p className="text-xs leading-5 text-muted">
+      Figures cover{" "}
+      {traders ? `${traders.toLocaleString("en-IN")} ` : ""}
+      broker-verified traders who published on RetailTraders.in. They describe this
+      verified sample, not every retail trader in India.
+    </p>
+  );
+}
+
 export function EditorialTakeaway({
   label = "Key Takeaway",
   children,
@@ -299,25 +310,25 @@ export function VerifyBrokerCtaBanner() {
       </p>
       <div className="mt-5 flex flex-wrap gap-2.5 text-xs font-bold">
         <Link
-          href="/verify/upstox"
+          href="/upstox-verified-pnl"
           className="rounded-xl bg-[#1D63ED] px-4 py-2.5 text-white shadow-sm hover:bg-[#154EC4]"
         >
           Connect Upstox →
         </Link>
         <Link
-          href="/verify/angel-one"
+          href="/angel-one-verified-pnl"
           className="rounded-xl bg-white/15 px-4 py-2.5 text-white hover:bg-white/25"
         >
           Connect Angel One →
         </Link>
         <Link
-          href="/verify/dhan"
+          href="/dhan-verified-pnl"
           className="rounded-xl bg-white/15 px-4 py-2.5 text-white hover:bg-white/25"
         >
           Connect Dhan →
         </Link>
         <Link
-          href="/compare/sensibull-verified-pnl-alternative"
+          href="/sensibull-verified-pnl-alternative"
           className="rounded-xl border border-white/25 px-4 py-2.5 text-blue-100 hover:bg-white/10"
         >
           Why RetailTraders.in?

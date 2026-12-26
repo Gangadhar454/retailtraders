@@ -1195,6 +1195,14 @@ export function MobileAppShell() {
                     />
                   </div>
 
+                  <Link
+                    href="/indian-retail-traders"
+                    className="mt-4 flex items-center justify-between rounded-2xl bg-white px-3.5 py-2.5 text-[12.5px] font-semibold text-[#0B1F44] active:scale-[0.99] transition"
+                  >
+                    <span>Read today&apos;s full market report</span>
+                    <span aria-hidden>→</span>
+                  </Link>
+
                   <div className="mt-4 grid grid-cols-3 gap-2">
                     <div className="rounded-2xl bg-white/10 p-2.5">
                       <span className="block text-[10px] text-blue-200/80">Overall P&amp;L</span>
@@ -1937,59 +1945,79 @@ export function MobileAppShell() {
 
       {/* Native Mobile Bottom Navigation Bar */}
       {!hideShellChrome && (
-        <nav className="shrink-0 grid grid-cols-4 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+        <nav className="shrink-0 grid grid-cols-5 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
           {(
             [
               { id: "pulse", label: "Pulse", badge: 0 },
+              { id: "reports", label: "Reports", badge: 0 },
               { id: "chats", label: "Chat", badge: unreadTotal },
-              { id: "communities", label: "Communities", badge: 0 },
+              { id: "communities", label: "Community", badge: 0 },
               { id: "publish", label: "Publish", badge: 0 },
             ] as const
           ).map((tab) => {
-            const active = activeTab === tab.id;
+            const active = tab.id !== "reports" && activeTab === tab.id;
+            const className = `relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold active:scale-95 transition ${
+              active ? "text-brand" : "text-ink-soft"
+            }`;
+            const icon = (
+              <span
+                className={`relative grid h-7 w-12 place-items-center rounded-full transition-colors ${
+                  active ? "bg-brand-soft" : ""
+                }`}
+              >
+                {tab.id === "pulse" && (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
+                    <path d="M18 20V10M12 20V4M6 20v-6" strokeLinecap="round" />
+                  </svg>
+                )}
+                {tab.id === "reports" && (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
+                    <path d="M4 19V9m6 10V5m6 14v-7m4 7H3" strokeLinecap="round" />
+                  </svg>
+                )}
+                {tab.id === "chats" && (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+                {tab.id === "communities" && (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeLinecap="round" strokeLinejoin="round" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+                {tab.id === "publish" && (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 8v8M8 12h8" strokeLinecap="round" />
+                  </svg>
+                )}
+                {tab.badge > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm">
+                    {tab.badge > 99 ? "99+" : tab.badge}
+                  </span>
+                )}
+              </span>
+            );
+
+            if (tab.id === "reports") {
+              return (
+                <Link key={tab.id} href="/indian-retail-traders" className={className}>
+                  {icon}
+                  <span>{tab.label}</span>
+                </Link>
+              );
+            }
+
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleTabSwitch(tab.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold active:scale-95 transition ${
-                  active ? "text-brand" : "text-ink-soft"
-                }`}
+                className={className}
               >
-                <span
-                  className={`relative grid h-7 w-12 place-items-center rounded-full transition-colors ${
-                    active ? "bg-brand-soft" : ""
-                  }`}
-                >
-                  {tab.id === "pulse" && (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
-                      <path d="M18 20V10M12 20V4M6 20v-6" strokeLinecap="round" />
-                    </svg>
-                  )}
-                  {tab.id === "chats" && (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
-                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  )}
-                  {tab.id === "communities" && (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
-                      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeLinecap="round" strokeLinejoin="round" />
-                      <circle cx="9" cy="7" r="4" />
-                      <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  )}
-                  {tab.id === "publish" && (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className="h-5 w-5">
-                      <circle cx="12" cy="12" r="10" />
-                      <path d="M12 8v8M8 12h8" strokeLinecap="round" />
-                    </svg>
-                  )}
-                  {tab.badge > 0 && (
-                    <span className="absolute -right-0.5 -top-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm">
-                      {tab.badge > 99 ? "99+" : tab.badge}
-                    </span>
-                  )}
-                </span>
+                {icon}
                 <span>{tab.label}</span>
               </button>
             );

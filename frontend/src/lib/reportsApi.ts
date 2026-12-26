@@ -110,3 +110,28 @@ export function fetchMonthlyReport(year: string, month: string): Promise<Monthly
 export function fetchYearlyReport(year: string): Promise<YearlyReport | null> {
   return fetchJson<YearlyReport>(`/reports/yearly/${year}`, 300);
 }
+
+export async function fetchLeaderboardSnapshot(params: {
+  scope?: "today" | "cumulative";
+  sort?: "recent" | "worst" | "best";
+  limit?: number;
+} = {}): Promise<{
+  entries: import("@/lib/types").LeaderboardEntry[];
+  total: number;
+  scope: string;
+} | null> {
+  const query = new URLSearchParams();
+  query.set("scope", params.scope ?? "today");
+  query.set("sort", params.sort ?? "best");
+  query.set("limit", String(params.limit ?? 50));
+  return fetchJson(`/leaderboard/?${query.toString()}`, 30);
+}
+
+export async function fetchPublicProfile(
+  username: string,
+): Promise<import("@/lib/types").UserProfile | null> {
+  return fetchJson<import("@/lib/types").UserProfile>(
+    `/users/${encodeURIComponent(username)}`,
+    300,
+  );
+}

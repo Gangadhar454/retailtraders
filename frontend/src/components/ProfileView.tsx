@@ -78,7 +78,13 @@ function StatCell({
   );
 }
 
-export function ProfileView({ username }: { username: string }) {
+export function ProfileView({
+  username,
+  initialProfile = null,
+}: {
+  username: string;
+  initialProfile?: UserProfile | null;
+}) {
   const router = useRouter();
   const { user: authUser, isAuthenticated } = useAuth();
   const [exportOpen, setExportOpen] = useState(false);
@@ -122,7 +128,13 @@ export function ProfileView({ username }: { username: string }) {
   );
 
   const load = useCallback(() => publicApi.profile(username), [username]);
-  const { data, loading, error } = usePolling<UserProfile>(load, 15_000, true, username);
+  const { data, loading, error } = usePolling<UserProfile>(
+    load,
+    15_000,
+    true,
+    username,
+    initialProfile,
+  );
 
   useEffect(() => {
     if (data) {

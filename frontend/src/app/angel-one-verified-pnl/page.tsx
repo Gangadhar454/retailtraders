@@ -6,7 +6,7 @@ import { fetchSeoFeedAndSentiment } from "@/lib/seoFeed";
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: "Angel One Verified P&L — Share Real Broker-Verified Outcomes | RetailTraders.in",
+  title: "Angel One Verified P&L — Share Real Broker-Verified Outcomes",
   description:
     "Generate broker-verified Angel One P&L links and shareable cards with zero manual editing. Track live Angel One traders on RetailTraders.in.",
   keywords: [
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   ],
   alternates: { canonical: "https://retailtraders.in/angel-one-verified-pnl" },
   openGraph: {
-    title: "Angel One Verified P&L — Share Real Broker-Verified Outcomes | RetailTraders.in",
+    title: "Angel One Verified P&L — Share Real Broker-Verified Outcomes",
     description:
       "Generate broker-verified Angel One P&L links and shareable cards with zero manual editing. Track live Angel One traders on RetailTraders.in.",
     url: "https://retailtraders.in/angel-one-verified-pnl",
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Angel One Verified P&L — Share Real Broker-Verified Outcomes | RetailTraders.in",
+    title: "Angel One Verified P&L — Share Real Broker-Verified Outcomes",
     description:
       "Generate broker-verified Angel One P&L links and shareable cards with zero manual editing. Track live Angel One traders on RetailTraders.in.",
   },

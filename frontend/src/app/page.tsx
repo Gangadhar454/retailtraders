@@ -51,13 +51,13 @@ export default async function HomePage() {
             <Link href="/community" className="rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25">
               Trader Communities
             </Link>
-            <Link href="/verify/upstox" className="rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25">
+            <Link href="/upstox-verified-pnl" className="rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25">
               Upstox Verified P&amp;L
             </Link>
-            <Link href="/verify/angel-one" className="rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25">
+            <Link href="/angel-one-verified-pnl" className="rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25">
               Angel One Verified P&amp;L
             </Link>
-            <Link href="/verify/dhan" className="rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25">
+            <Link href="/dhan-verified-pnl" className="rounded-lg bg-white/15 px-3 py-1.5 hover:bg-white/25">
               Dhan Verified P&amp;L
             </Link>
           </nav>

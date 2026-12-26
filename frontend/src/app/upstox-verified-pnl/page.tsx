@@ -6,13 +6,13 @@ import { fetchSeoFeedAndSentiment } from "@/lib/seoFeed";
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: "Upstox Verified P&L — Live Broker-Synced Trade Verification | RetailTraders.in",
+  title: "Upstox Verified P&L — Live Broker-Synced Trade Verification",
   description:
     "Sync and share your Upstox verified P&L directly via read-only OAuth. Explore live Upstox trader outcomes, drawdown analytics, and verified communities.",
   keywords: ["Upstox verified P&L", "Upstox P&L link", "Upstox OAuth P&L", "RetailTraders.in"],
   alternates: { canonical: "https://retailtraders.in/upstox-verified-pnl" },
   openGraph: {
-    title: "Upstox Verified P&L — Live Broker-Synced Trade Verification | RetailTraders.in",
+    title: "Upstox Verified P&L — Live Broker-Synced Trade Verification",
     description:
       "Sync and share your Upstox verified P&L directly via read-only OAuth. Explore live Upstox trader outcomes, drawdown analytics, and verified communities.",
     url: "https://retailtraders.in/upstox-verified-pnl",
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Upstox Verified P&L — Live Broker-Synced Trade Verification | RetailTraders.in",
+    title: "Upstox Verified P&L — Live Broker-Synced Trade Verification",
     description:
       "Sync and share your Upstox verified P&L directly via read-only OAuth. Explore live Upstox trader outcomes, drawdown analytics, and verified communities.",
   },

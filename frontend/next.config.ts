@@ -19,6 +19,24 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "www.retailtraders.in" }],
+        destination: "https://retailtraders.in/:path*",
+        permanent: true,
+      },
+      { source: "/verify/upstox", destination: "/upstox-verified-pnl", permanent: true },
+      { source: "/verify/angel-one", destination: "/angel-one-verified-pnl", permanent: true },
+      { source: "/verify/dhan", destination: "/dhan-verified-pnl", permanent: true },
+      {
+        source: "/compare/sensibull-verified-pnl-alternative",
+        destination: "/sensibull-verified-pnl-alternative",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

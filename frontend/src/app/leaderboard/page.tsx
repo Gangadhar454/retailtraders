@@ -1,32 +1,25 @@
 import type { Metadata } from "next";
 
 import { LeaderboardClient } from "@/components/LeaderboardClient";
+import type { LeaderboardFilter, LeaderboardSort } from "@/components/HallOfPain";
+import { pageMetadata } from "@/lib/seo";
+import { fetchLeaderboardSnapshot } from "@/lib/reportsApi";
+import type { LeaderboardResponse } from "@/lib/types";
 
-export const metadata: Metadata = {
-  title: "Top 100 Verified Traders in India — Live Broker-Synced Leaderboard | RetailTraders.in",
+export const revalidate = 30;
+
+export const metadata: Metadata = pageMetadata({
+  title: "Top 100 Verified Traders in India — Live Broker-Synced Leaderboard",
   description:
     "Explore the top verified retail traders in India ranked by real broker-synced P&L across Dhan, Upstox, and Angel One. Zero edited screenshots, updated live.",
+  path: "/leaderboard",
   keywords: [
     "top 100 traders in India",
     "top verified traders in India",
     "verified trading leaderboard India",
     "RetailTraders.in",
   ],
-  alternates: { canonical: "https://retailtraders.in/leaderboard" },
-  openGraph: {
-    title: "Top 100 Verified Traders in India — Live Broker-Synced Leaderboard | RetailTraders.in",
-    description:
-      "Explore the top verified retail traders in India ranked by real broker-synced P&L across Dhan, Upstox, and Angel One. Zero edited screenshots, updated live.",
-    url: "https://retailtraders.in/leaderboard",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Top 100 Verified Traders in India — Live Broker-Synced Leaderboard | RetailTraders.in",
-    description:
-      "Explore the top verified retail traders in India ranked by real broker-synced P&L across Dhan, Upstox, and Angel One.",
-  },
-};
+});
 
 const LEADERBOARD_FAQS = [
   {
@@ -39,7 +32,36 @@ const LEADERBOARD_FAQS = [
   },
 ];
 
-export default function LeaderboardPage() {
+export default async function LeaderboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ scope?: string; verified?: string; sort?: string }>;
+}) {
+  const params = await searchParams;
+  const initialScope =
+    params.scope === "all_time" || params.scope === "cumulative" || params.scope === "overall"
+      ? "cumulative"
+      : "today";
+  const initialFilter: LeaderboardFilter =
+    params.verified === "following" ? "following" : "all";
+  const initialSort: LeaderboardSort =
+    params.sort === "recent" || params.sort === "worst" || params.sort === "best"
+      ? params.sort
+      : "best";
+
+  const snapshot =
+    initialFilter === "following"
+      ? null
+      : await fetchLeaderboardSnapshot({
+          scope: initialScope,
+          sort: initialSort,
+          limit: 50,
+        });
+
+  const initialBoard: LeaderboardResponse | null = snapshot
+    ? { entries: snapshot.entries, total: snapshot.total, scope: snapshot.scope }
+    : null;
+
   const faqJsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -57,7 +79,12 @@ export default function LeaderboardPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
       />
 
-      <LeaderboardClient />
+      <LeaderboardClient
+        initialBoard={initialBoard}
+        initialScope={initialScope}
+        initialFilter={initialFilter}
+        initialSort={initialSort}
+      />
 
       <section className="mx-auto max-w-[1600px] px-4 pb-8 sm:px-6">
         <details className="rounded-2xl border border-line bg-surface p-5 sm:p-6">

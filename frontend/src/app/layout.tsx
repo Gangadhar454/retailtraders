@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   },
   title: {
     default: "Retail traders (NetPnL) — Indian Retail Traders Verified P&L & Sentiment",
-    template: "%s · Retail traders (NetPnL)",
+    template: "%s · RetailTraders.in",
   },
   description:
     "How much did Indian retail traders gain or lose today? Track 100% broker-verified daily, monthly & yearly P&L from Upstox, Angel One, and Dhan.",

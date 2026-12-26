@@ -71,9 +71,15 @@ export function HeroKpiBanner({
             Verified broker P&amp;L, live leaderboard &amp; real-time trader chat
           </p>
 
-          {!isAuthenticated && (
-            <>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Link
+              href="/indian-retail-traders"
+              className="rounded-xl bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#0B1F44] shadow-sm hover:bg-blue-50 transition-colors"
+            >
+              Read today&apos;s report
+            </Link>
+            {!isAuthenticated && (
+              <>
                 <Link
                   href="/register"
                   className="rounded-xl bg-[#1D63ED] px-3.5 py-2 text-[12.5px] font-semibold text-white shadow-sm hover:bg-[#154EC4] transition-colors"
@@ -95,13 +101,15 @@ export function HeroKpiBanner({
                   </svg>
                   Chat &amp; Communities
                 </Link>
-              </div>
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-blue-200/85">
-                <span className="rounded-md bg-white/10 px-2 py-0.5">✓ Broker-Verified</span>
-                <span className="rounded-md bg-white/10 px-2 py-0.5">🏆 Daily Ranks</span>
-                <span className="rounded-md bg-white/10 px-2 py-0.5">💬 Instant Chat</span>
-              </div>
-            </>
+              </>
+            )}
+          </div>
+          {!isAuthenticated && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-blue-200/85">
+              <span className="rounded-md bg-white/10 px-2 py-0.5">✓ Broker-Verified</span>
+              <span className="rounded-md bg-white/10 px-2 py-0.5">🏆 Daily Ranks</span>
+              <span className="rounded-md bg-white/10 px-2 py-0.5">💬 Instant Chat</span>
+            </div>
           )}
         </div>
 

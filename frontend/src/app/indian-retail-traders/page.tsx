@@ -6,19 +6,28 @@ import {
   EditorialTakeaway,
   ReportKpiGrid,
   ReportSentimentBar,
+  SampleCoverageNote,
   VerifyBrokerCtaBanner,
   formatDayLabel,
   formatMonthLabel,
 } from "@/components/RetailTradersReportView";
+import {
+  FrictionCompare,
+  OutcomeDonut,
+  PnlColumnChart,
+  WinRateBars,
+} from "@/components/ReportCharts";
 import { formatSignedINR } from "@/lib/format";
 import { fetchReportsOverview } from "@/lib/reportsApi";
+import { pageMetadata } from "@/lib/seo";
 
 export const revalidate = 60;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Indian Retail Traders — How Much Retail Traders Lost or Gained (Daily, Monthly & Yearly)",
   description:
     "Live broker-verified data on how much Indian retail traders gained or lost today, this month, and this year across Upstox, Angel One, and Dhan.",
+  path: "/indian-retail-traders",
   keywords: [
     "Indian retail traders",
     "how much retail traders lost",
@@ -26,8 +35,7 @@ export const metadata: Metadata = {
     "Indian retail traders profit and loss today",
     "SEBI retail traders data live",
   ],
-  alternates: { canonical: "/indian-retail-traders" },
-};
+});
 
 export default async function IndianRetailTradersHubPage() {
   const overview = await fetchReportsOverview();
@@ -35,6 +43,14 @@ export default async function IndianRetailTradersHubPage() {
   const monthly = overview?.monthly;
   const yearly = overview?.yearly;
   const latestDay = overview?.latest_day;
+  const trendDays = [...(overview?.recent_days ?? [])].reverse();
+  const trendPoints = trendDays.map((d) => ({
+    key: d.date,
+    label: d.date.slice(5),
+    value: d.net_pnl_total,
+    href: `/indian-retail-traders/daily/${d.date}`,
+    secondary: d.win_pct,
+  }));
 
   const faqs = [
     {
@@ -118,6 +134,7 @@ export default async function IndianRetailTradersHubPage() {
             session.
           </EditorialTakeaway>
         )}
+        <SampleCoverageNote traders={daily?.unique_traders} />
 
         <div className="flex flex-wrap gap-2 pt-1 text-xs font-semibold">
           {latestDay && (
@@ -161,8 +178,32 @@ export default async function IndianRetailTradersHubPage() {
             )}
           </div>
           <ReportSentimentBar stats={daily} />
+          <OutcomeDonut
+            profitable={daily.profitable_count}
+            losing={daily.losing_count}
+            winPct={daily.win_pct}
+            title="Latest session win / loss split"
+          />
           <ReportKpiGrid stats={daily} />
+          {trendPoints.length > 1 && (
+            <>
+              <PnlColumnChart
+                points={trendPoints}
+                title="Last 30 sessions: aggregate net P&L"
+                caption="Each bar is one verified market day"
+              />
+              <WinRateBars points={trendPoints} title="Last 30 sessions: win rate" />
+            </>
+          )}
           <BrokerageSttRealityBox stats={daily} periodLabel={latestDay ? formatDayLabel(latestDay) : "Latest Session"} />
+          {(daily.est_brokerage || daily.est_stt_taxes) && (
+            <FrictionCompare
+              netPnl={daily.net_pnl_total}
+              brokerage={daily.est_brokerage ?? 0}
+              taxes={daily.est_stt_taxes ?? 0}
+              periodLabel={latestDay ? formatDayLabel(latestDay) : "Latest Session"}
+            />
+          )}
         </section>
       )}
 

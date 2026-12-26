@@ -1,18 +1,7 @@
 import Link from "next/link";
-import { connection } from "next/server";
-import { Suspense } from "react";
 
 const DISCLAIMER =
   "All transfers are voluntary peer-to-peer gifts. Zero funds held by platform.";
-
-/**
- * The footer year is the only time-dependent value in the tree. Rendering it
- * at request time keeps the rest of the page statically cacheable.
- */
-async function FooterYear() {
-  await connection();
-  return <>{new Date().getFullYear()}</>;
-}
 
 export function Footer() {
   return (
@@ -78,7 +67,7 @@ export function Footer() {
               &middot;
             </span>
             <Link
-              href="/verify/upstox"
+              href="/upstox-verified-pnl"
               className="transition-colors hover:text-foreground"
             >
               Upstox
@@ -87,7 +76,7 @@ export function Footer() {
               &middot;
             </span>
             <Link
-              href="/verify/angel-one"
+              href="/angel-one-verified-pnl"
               className="transition-colors hover:text-foreground"
             >
               Angel One
@@ -96,7 +85,7 @@ export function Footer() {
               &middot;
             </span>
             <Link
-              href="/verify/dhan"
+              href="/dhan-verified-pnl"
               className="transition-colors hover:text-foreground"
             >
               Dhan
@@ -105,7 +94,7 @@ export function Footer() {
               &middot;
             </span>
             <Link
-              href="/compare/sensibull-verified-pnl-alternative"
+              href="/sensibull-verified-pnl-alternative"
               className="transition-colors hover:text-foreground"
             >
               Sensibull Alternative
@@ -184,11 +173,7 @@ export function Footer() {
           </p>
 
           <p className="leading-normal">
-            &copy;{" "}
-            <Suspense fallback={<span>2026</span>}>
-              <FooterYear />
-            </Suspense>{" "}
-            NetPnL &middot; All rights reserved &middot; Unaffiliated with any broker &middot; IST
+            &copy; {new Date().getFullYear()} NetPnL &middot; All rights reserved &middot; Unaffiliated with any broker &middot; IST
           </p>
         </div>
       </div>

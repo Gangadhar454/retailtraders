@@ -4,17 +4,21 @@ import Link from "next/link";
 import {
   BrokerageSttRealityBox,
   EditorialTakeaway,
+  SampleCoverageNote,
   VerifyBrokerCtaBanner,
 } from "@/components/RetailTradersReportView";
+import { FrictionCompare } from "@/components/ReportCharts";
 import { formatINR } from "@/lib/format";
 import { fetchReportsOverview } from "@/lib/reportsApi";
+import { pageMetadata } from "@/lib/seo";
 
 export const revalidate = 120;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "STT, Brokerage & LTCG/STCG Tax: The Hidden Bill Indian Retail Traders Pay",
   description:
     "How much brokerage and STT do Indian retail traders actually pay? Explore live estimated transaction charges, STT on options, and STCG vs LTCG tax impact in India.",
+  path: "/indian-retail-traders/stt-brokerage-tax-impact",
   keywords: [
     "STT on options India",
     "brokerage and STT paid by retail traders",
@@ -22,8 +26,7 @@ export const metadata: Metadata = {
     "how much STT retail traders pay",
     "hidden charges in F&O trading India",
   ],
-  alternates: { canonical: "/indian-retail-traders/stt-brokerage-tax-impact" },
-};
+});
 
 export default async function SttBrokerageTaxArticlePage() {
   const overview = await fetchReportsOverview();
@@ -100,11 +103,28 @@ export default async function SttBrokerageTaxArticlePage() {
           <strong>brokerage, STT, exchange fees, and GST</strong> quietly drain lakhs of rupees
           every single session — and <strong>even losing traders pay STT on every exit</strong>.
         </EditorialTakeaway>
+        <SampleCoverageNote traders={daily?.unique_traders} />
       </header>
 
       {/* Live Data Box from Actual Platform Trade Counts */}
       {daily && <BrokerageSttRealityBox stats={daily} periodLabel="Latest Market Session" />}
+      {daily && (daily.est_brokerage || daily.est_stt_taxes) && (
+        <FrictionCompare
+          netPnl={daily.net_pnl_total}
+          brokerage={daily.est_brokerage ?? 0}
+          taxes={daily.est_stt_taxes ?? 0}
+          periodLabel="Latest Market Session"
+        />
+      )}
       {monthly && <BrokerageSttRealityBox stats={monthly} periodLabel="Current Month" />}
+      {monthly && (monthly.est_brokerage || monthly.est_stt_taxes) && (
+        <FrictionCompare
+          netPnl={monthly.net_pnl_total}
+          brokerage={monthly.est_brokerage ?? 0}
+          taxes={monthly.est_stt_taxes ?? 0}
+          periodLabel="Current Month"
+        />
+      )}
 
       {allTime && allTime.total_trades && allTime.total_trades > 0 && (
         <section className="rounded-2xl border border-line bg-surface p-6 shadow-xs space-y-3">

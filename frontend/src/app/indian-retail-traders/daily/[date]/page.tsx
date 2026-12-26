@@ -7,13 +7,20 @@ import {
   EditorialTakeaway,
   ReportKpiGrid,
   ReportSentimentBar,
+  SampleCoverageNote,
   TopTradersSection,
   VerifyBrokerCtaBanner,
   formatDayLabel,
   formatMonthLabel,
 } from "@/components/RetailTradersReportView";
+import {
+  FrictionCompare,
+  OutcomeDonut,
+  PnlColumnChart,
+} from "@/components/ReportCharts";
 import { formatSignedINR } from "@/lib/format";
-import { fetchDailyReport } from "@/lib/reportsApi";
+import { fetchDailyReport, fetchMonthlyReport } from "@/lib/reportsApi";
+import { pageMetadata } from "@/lib/seo";
 
 export const revalidate = 60;
 
@@ -29,11 +36,11 @@ export async function generateMetadata({
   }
   const label = formatDayLabel(data.date);
   const pnlStr = formatSignedINR(data.stats.net_pnl_total);
-  return {
+  return pageMetadata({
     title: `Indian Retail Traders P&L on ${label} (${pnlStr})`,
     description: `On ${label}, ${data.stats.unique_traders} broker-verified Indian retail traders recorded ${pnlStr} combined net P&L (${data.stats.win_pct}% profitable).`,
-    alternates: { canonical: `/indian-retail-traders/daily/${data.date}` },
-  };
+    path: `/indian-retail-traders/daily/${data.date}`,
+  });
 }
 
 export default async function DailyReportPage({
@@ -46,6 +53,15 @@ export default async function DailyReportPage({
 
   const data = await fetchDailyReport(date);
   if (!data) notFound();
+  const monthReport = await fetchMonthlyReport(data.year, data.month.slice(5));
+  const monthPoints = [...(monthReport?.days ?? [])]
+    .reverse()
+    .map((d) => ({
+      key: d.date,
+      label: d.date.slice(8),
+      value: d.net_pnl_total,
+      href: `/indian-retail-traders/daily/${d.date}`,
+    }));
 
   const label = formatDayLabel(data.date);
   const lossPct = Math.max(0, Math.round((100 - data.stats.win_pct) * 10) / 10);
@@ -123,6 +139,7 @@ export default async function DailyReportPage({
           <strong>{data.stats.win_pct}%</strong> closed profitable while{" "}
           <strong>{lossPct}%</strong> closed in loss.
         </EditorialTakeaway>
+        <SampleCoverageNote traders={data.stats.unique_traders} />
 
         <div className="flex flex-wrap gap-2 pt-1 text-xs font-semibold">
           {data.prev_day && (
@@ -147,7 +164,28 @@ export default async function DailyReportPage({
       <section className="space-y-4">
         <h2 className="text-xl font-extrabold text-foreground">Session Breakdown</h2>
         <ReportSentimentBar stats={data.stats} />
+        <OutcomeDonut
+          profitable={data.stats.profitable_count}
+          losing={data.stats.losing_count}
+          winPct={data.stats.win_pct}
+          title={`Win / loss split on ${label}`}
+        />
         <ReportKpiGrid stats={data.stats} />
+        {monthPoints.length > 1 && (
+          <PnlColumnChart
+            points={monthPoints}
+            title={`${formatMonthLabel(data.month)} daily aggregate P&L`}
+            caption="Tap a bar to open that session"
+          />
+        )}
+        {(data.stats.est_brokerage || data.stats.est_stt_taxes) && (
+          <FrictionCompare
+            netPnl={data.stats.net_pnl_total}
+            brokerage={data.stats.est_brokerage ?? 0}
+            taxes={data.stats.est_stt_taxes ?? 0}
+            periodLabel={label}
+          />
+        )}
 
         <div className="rounded-2xl border border-line bg-surface p-5 text-[15px] leading-7 text-ink-soft">
           <p>

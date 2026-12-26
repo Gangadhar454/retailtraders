@@ -43,6 +43,7 @@ interface NotificationItem {
 const LINKS = [
   { href: "/", label: "Dashboard", icon: "home" },
   { href: "/leaderboard", label: "Leaderboard", icon: "trophy" },
+  { href: "/indian-retail-traders", label: "Reports", icon: "chart" },
   { href: "/publish", label: "Publish P&L", icon: "upload" },
   { href: "/community", label: "Community", icon: "users" },
 ] as const;
@@ -71,6 +72,17 @@ function NavIcon({ type }: { type: (typeof LINKS)[number]["icon"] }) {
       return (
         <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 shrink-0">
           <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+        </svg>
+      );
+    case "chart":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 shrink-0">
+          <path
+            d="M4 19V9m6 10V5m6 14v-7m4 7H3"
+            stroke="currentColor"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
         </svg>
       );
   }
@@ -871,7 +883,7 @@ export function Nav() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface/95 px-1 py-1.5 backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface/95 px-1 py-1.5 backdrop-blur-md lg:hidden"
       >
         <Link
           href="/"
@@ -881,6 +893,17 @@ export function Nav() {
         >
           <NavIcon type="home" />
           <span>Feed</span>
+        </Link>
+        <Link
+          href="/indian-retail-traders"
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10.5px] font-semibold ${
+            isActive("/indian-retail-traders")
+              ? "text-brand"
+              : "text-muted hover:text-foreground"
+          }`}
+        >
+          <NavIcon type="chart" />
+          <span>Reports</span>
         </Link>
         <Link
           href="/leaderboard"

@@ -1,7 +1,6 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   HallOfPain,
@@ -23,29 +22,22 @@ interface LeaderboardPages {
   error: string | null;
 }
 
-function LeaderboardContent() {
-  const searchParams = useSearchParams();
-  const paramScope = searchParams.get("scope");
-  const paramVerified = searchParams.get("verified");
-  const paramSort = searchParams.get("sort");
-
-  const initialScope: LeaderboardScope =
-    paramScope === "all_time" || paramScope === "cumulative" || paramScope === "overall"
-      ? "cumulative"
-      : "today";
-
-  const initialFilter: LeaderboardFilter =
-    paramVerified === "following" ? "following" : "all";
-
-  const initialSort: LeaderboardSort =
-    paramSort === "recent" || paramSort === "worst" || paramSort === "best"
-      ? paramSort
-      : "best";
-
+export function LeaderboardClient({
+  initialBoard = null,
+  initialScope = "today",
+  initialFilter = "all",
+  initialSort = "best",
+}: {
+  initialBoard?: LeaderboardResponse | null;
+  initialScope?: LeaderboardScope;
+  initialFilter?: LeaderboardFilter;
+  initialSort?: LeaderboardSort;
+}) {
   const [scope, setScope] = useState<LeaderboardScope>(initialScope);
   const [filter, setFilter] = useState<LeaderboardFilter>(initialFilter);
   const [sort, setSort] = useState<LeaderboardSort>(initialSort);
   const queryKey = `${scope}:${filter}:${sort}`;
+  const initialKey = `${initialScope}:${initialFilter}:${initialSort}`;
   const queryKeyRef = useRef(queryKey);
   const loadMoreRequestRef = useRef(0);
   const loadingMoreKeyRef = useRef<string | null>(null);
@@ -79,6 +71,7 @@ function LeaderboardContent() {
     15_000,
     true,
     queryKey,
+    queryKey === initialKey ? initialBoard : null,
   );
 
   const firstPage = useMemo(() => board.data?.entries ?? [], [board.data]);
@@ -199,7 +192,6 @@ function LeaderboardContent() {
           </p>
         </div>
 
-        {/* Two Big Scope Toggle Buttons */}
         <div
           role="tablist"
           aria-label="Leaderboard timeframe"
@@ -258,19 +250,5 @@ function LeaderboardContent() {
         onLoadMore={loadMore}
       />
     </div>
-  );
-}
-
-export function LeaderboardClient() {
-  return (
-    <Suspense
-      fallback={
-        <div className="mx-auto max-w-[1600px] px-4 py-10 text-center text-[13px] text-muted">
-          Loading leaderboard...
-        </div>
-      }
-    >
-      <LeaderboardContent />
-    </Suspense>
   );
 }

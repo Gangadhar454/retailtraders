@@ -1,42 +1,25 @@
 import type { Metadata } from "next";
 
 import { ProfileView } from "@/components/ProfileView";
-
-const API_BASE =
-  process.env.INTERNAL_API_URL?.replace(/\/$/, "") ||
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
-  "https://retailtraders.in";
-
-interface PublicProfileMeta {
-  display_name?: string;
-  username?: string;
-  bio?: string | null;
-  is_verified_publisher?: boolean;
-}
-
-async function fetchProfileMeta(username: string): Promise<PublicProfileMeta | null> {
-  try {
-    const res = await fetch(`${API_BASE}/api/v1/users/${encodeURIComponent(username)}`, {
-      next: { revalidate: 300 },
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as PublicProfileMeta;
-  } catch {
-    return null;
-  }
-}
+import { fetchPublicProfile } from "@/lib/reportsApi";
+import { formatSignedINR } from "@/lib/format";
 
 export async function generateMetadata({
   params,
 }: PageProps<"/u/[username]">): Promise<Metadata> {
   const { username } = await params;
-  const profile = await fetchProfileMeta(username);
-  const displayName = profile?.display_name || `@${username}`;
-  const verifiedNote = profile?.is_verified_publisher ? "Broker-Verified Trader" : "Trader";
+  const profile = await fetchPublicProfile(username);
+  const displayName = profile?.user.display_name || `@${username}`;
+  const verifiedNote = profile?.user.is_verified_publisher
+    ? "Broker-Verified Trader"
+    : "Trader";
+  const pnlNote =
+    profile?.stats && typeof profile.stats.total_pnl === "number"
+      ? ` Cumulative verified P&L ${formatSignedINR(profile.stats.total_pnl)}.`
+      : "";
   const description =
-    profile?.bio?.trim() ||
-    `View ${displayName} (@${username}) — ${verifiedNote} on Retail traders (NetPnL). Verified daily P&L, 3D equity curve & community stats.`;
+    profile?.user.bio?.trim() ||
+    `View ${displayName} (@${username}) — ${verifiedNote} on Retail traders (NetPnL). Verified daily P&L, 3D equity curve & community stats.${pnlNote}`;
 
   return {
     title: `${displayName} (@${username}) — Verified Trader Profile`,
@@ -55,8 +38,8 @@ export async function generateMetadata({
 
 export default async function ProfilePage({ params }: PageProps<"/u/[username]">) {
   const { username } = await params;
-  const profile = await fetchProfileMeta(username);
-  const displayName = profile?.display_name || `@${username}`;
+  const profile = await fetchPublicProfile(username);
+  const displayName = profile?.user.display_name || `@${username}`;
 
   return (
     <>
@@ -71,12 +54,12 @@ export default async function ProfilePage({ params }: PageProps<"/u/[username]">
               name: displayName,
               alternateName: `@${username}`,
               url: `https://retailtraders.in/u/${encodeURIComponent(username)}`,
-              description: profile?.bio || undefined,
+              description: profile?.user.bio || undefined,
             },
           }),
         }}
       />
-      <ProfileView username={username} />
+      <ProfileView username={username} initialProfile={profile} />
     </>
   );
 }

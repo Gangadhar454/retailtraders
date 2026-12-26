@@ -8,7 +8,7 @@ import { fetchSeoFeedAndSentiment } from "@/lib/seoFeed";
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: "Sensibull Verified P&L Alternative for Dhan, Upstox & Angel One | RetailTraders.in",
+  title: "Sensibull Verified P&L Alternative for Dhan, Upstox & Angel One",
   description:
     "Looking for a Sensibull Verified P&L alternative? RetailTraders.in offers free multi-broker verified P&L for Dhan, Upstox, and Angel One, 3D performance maps, and verified trader communities.",
   keywords: [
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   ],
   alternates: { canonical: "https://retailtraders.in/sensibull-verified-pnl-alternative" },
   openGraph: {
-    title: "Sensibull Verified P&L Alternative for Dhan, Upstox & Angel One | RetailTraders.in",
+    title: "Sensibull Verified P&L Alternative for Dhan, Upstox & Angel One",
     description:
       "Looking for a Sensibull Verified P&L alternative? RetailTraders.in offers free multi-broker verified P&L for Dhan, Upstox, and Angel One, 3D performance maps, and verified trader communities.",
     url: "https://retailtraders.in/sensibull-verified-pnl-alternative",
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Sensibull Verified P&L Alternative for Dhan, Upstox & Angel One | RetailTraders.in",
+    title: "Sensibull Verified P&L Alternative for Dhan, Upstox & Angel One",
     description:
       "Free multi-broker verified P&L for Dhan, Upstox, and Angel One, 3D performance maps, and verified trader communities.",
   },
@@ -103,7 +103,7 @@ export default async function SensibullAlternativeRootPage() {
           Multi-Broker Verified P&amp;L · India
         </span>
         <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl sm:leading-[1.15]">
-          Multi-Broker Verified P&amp;L — Built for Indian Retail Traders
+          Sensibull Verified P&amp;L Alternative for Indian Retail Traders
         </h1>
         <p className="max-w-3xl text-base leading-relaxed text-ink-soft">
           If you trade on <strong>Dhan, Upstox, or Angel One</strong> and want an open,
