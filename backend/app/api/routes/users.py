@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from urllib.parse import quote
 
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -568,5 +569,56 @@ async def get_campaign_eligibility(
         ),
         "net_pnl": float(first_post.net_pnl),
         "trade_count": int(first_post.trade_count),
+    }
+
+
+TRADE_BOOK_START_DATE = date(2026, 12, 26)
+
+
+@router.get("/{username}/trade-book")
+async def get_user_trade_book(
+    username: str,
+    db: DbSession,
+    limit: int = Query(default=10, ge=1, le=30),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, object]:
+    """Lazy-load a trader's daily scrip-level trade book (available from 26 Dec 2026 onward)."""
+    user = await db.scalar(select(User).where(User.username == username))
+    if not user or not user.is_active:
+        raise HTTPException(status_code=404, detail="Trader not found")
+
+    base_filter = (
+        PnLRecord.user_id == user.user_id,
+        PnLRecord.date >= TRADE_BOOK_START_DATE,
+        PnLRecord.net_pnl != 0,
+    )
+
+    total = await db.scalar(select(func.count(PnLRecord.record_id)).where(*base_filter)) or 0
+
+    records = (
+        await db.scalars(
+            select(PnLRecord)
+            .where(*base_filter)
+            .order_by(PnLRecord.date.desc(), PnLRecord.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+
+    return {
+        "since_date": TRADE_BOOK_START_DATE.isoformat(),
+        "total": int(total),
+        "has_more": offset + len(records) < int(total),
+        "entries": [
+            {
+                "record_id": str(r.record_id),
+                "date": r.date.isoformat(),
+                "net_pnl": float(r.net_pnl),
+                "broker_source": r.broker_source,
+                "trade_count": int(r.trade_count or 0),
+                "trade_details": r.trade_details or [],
+            }
+            for r in records
+        ],
     }
 

@@ -54,6 +54,14 @@ export interface ReactionSummary {
   user_reactions: string[];
 }
 
+export interface TradeDetailItem {
+  symbol: string;
+  qty: number;
+  buy_price: number;
+  sell_price: number;
+  pnl: number;
+}
+
 export interface PnLRecord {
   record_id: string;
   user_id: string;
@@ -64,6 +72,7 @@ export interface PnLRecord {
   broker_source: string | null;
   source: "MANUAL" | "UPSTOX" | "ZERODHA" | "ANGEL_ONE";
   trade_count: number;
+  trade_details?: TradeDetailItem[] | null;
   win_rate: number | null;
   notes: string | null;
   manual_net_pnl?: number | null;
@@ -151,6 +160,7 @@ export interface LeaderboardEntry {
   is_verified: boolean;
   broker_source: string | null;
   trade_count: number;
+  trade_details?: TradeDetailItem[] | null;
   record_date: string;
   created_at?: string | null;
   note: string | null;
@@ -302,7 +312,24 @@ export interface PnlMessageSnapshot {
   is_verified: boolean;
   broker_source?: string | null;
   trade_count: number;
+  trade_details?: TradeDetailItem[] | null;
   notes?: string | null;
+}
+
+export interface TradeBookEntry {
+  record_id: string;
+  date: string;
+  net_pnl: number;
+  broker_source: string | null;
+  trade_count: number;
+  trade_details: TradeDetailItem[];
+}
+
+export interface TradeBookResponse {
+  since_date: string;
+  total: number;
+  has_more: boolean;
+  entries: TradeBookEntry[];
 }
 
 export interface PnlContributorStat {

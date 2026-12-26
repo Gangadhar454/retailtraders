@@ -5,6 +5,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { BrokerIcon } from "@/components/BrokerIcon";
+import { TradeDetailsChips } from "@/components/TradeDetailsChips";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi } from "@/lib/api";
 import { formatDate, formatSignedINR } from "@/lib/format";
@@ -551,6 +552,11 @@ export function ChatMessageBubble({
                   >
                     {message.pnl_data.notes}
                   </p>
+                )}
+                {message.pnl_data.trade_details && message.pnl_data.trade_details.length > 0 && (
+                  <div className="mt-1.5 text-foreground">
+                    <TradeDetailsChips details={message.pnl_data.trade_details} compact />
+                  </div>
                 )}
               </div>
 

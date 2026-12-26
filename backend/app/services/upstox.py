@@ -50,6 +50,7 @@ class UpstoxSnapshot:
     win_rate: float | None = None
     holdings_value: float = 0.0
     trades: list[UpstoxTrade] = field(default_factory=list)
+    trade_details: list[dict[str, object]] = field(default_factory=list)
 
 
 class UpstoxClient:
@@ -173,13 +174,32 @@ class UpstoxClient:
 
         realized = 0.0
         unrealized = 0.0
+        trade_details: list[dict[str, object]] = []
         for row in position_rows:
-            realized += _as_float(
+            r_pnl = _as_float(
                 row.get("realised", row.get("realised_pnl", row.get("day_realised")))
             )
+            realized += r_pnl
             unrealized += _as_float(
                 row.get("unrealised", row.get("unrealized", row.get("unrealised_pnl")))
             )
+            sym = str(row.get("trading_symbol") or row.get("tradingsymbol") or "").strip()
+            qty = int(_as_float(row.get("day_buy_quantity") or row.get("buy_quantity") or row.get("quantity")))
+            buy_p = round(_as_float(row.get("day_buy_price") or row.get("buy_price") or row.get("average_price")), 2)
+            sell_p = round(_as_float(row.get("day_sell_price") or row.get("sell_price")), 2)
+            if sym and (r_pnl != 0 or qty > 0):
+                trade_details.append(
+                    {
+                        "symbol": sym,
+                        "qty": abs(qty),
+                        "buy_price": buy_p,
+                        "sell_price": sell_p,
+                        "pnl": round(r_pnl, 2),
+                    }
+                )
+
+        trade_details.sort(key=lambda d: abs(float(d["pnl"])), reverse=True)
+        trade_details = trade_details[:25]
 
         trades = await self._fetch_trades(access_token)
 
@@ -194,6 +214,7 @@ class UpstoxClient:
             trade_count=len(trades),
             win_rate=win_rate,
             trades=trades,
+            trade_details=trade_details,
         )
 
     async def _fetch_trades(self, access_token: str) -> list[UpstoxTrade]:

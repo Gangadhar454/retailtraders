@@ -32,6 +32,7 @@ export default function AdminPage() {
   const [metrics, setMetrics] = useState<AdminMetrics | null>(null);
   const [metricsLoading, setMetricsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"daily" | "cumulative">("daily");
+  const [adminSection, setAdminSection] = useState<"overview" | "post" | "chat" | "users">("overview");
 
   const [realPostings, setRealPostings] = useState<AdminPosting[]>([]);
   const [postingsLoading, setPostingsLoading] = useState(false);
@@ -543,6 +544,40 @@ export default function AdminPage() {
         </div>
       </header>
 
+      {/* Sub-Tabs Navigation */}
+      <nav
+        aria-label="Admin sections"
+        className="mt-5 flex flex-wrap items-center gap-2 border-b border-line pb-3"
+      >
+        {(
+          [
+            { id: "overview", label: "📊 Overview & Burst" },
+            { id: "post", label: "₹ Post Stipulated P&L" },
+            {
+              id: "chat",
+              label: `💬 Chat Room${simChats.length > 0 ? ` (${simChats.length})` : ""}`,
+            },
+            {
+              id: "users",
+              label: `👥 Real Postings & Users (${realUsers.length})`,
+            },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setAdminSection(tab.id)}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+              adminSection === tab.id
+                ? "bg-brand text-white shadow-xs"
+                : "border border-line bg-surface text-ink-soft hover:text-foreground"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
       {purgeMessage && (
         <div className="mt-4 rounded-lg border border-line bg-surface p-3 text-xs text-ink-soft">
           {purgeMessage}
@@ -550,7 +585,9 @@ export default function AdminPage() {
       )}
 
       {/* Tabs: Daily vs Cumulative */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+      {adminSection === "overview" && (
+        <>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-lg border border-line bg-surface p-1">
           <button
             type="button"
@@ -675,6 +712,11 @@ export default function AdminPage() {
       {/* -------------------------------------------------------------------- */}
       {/* REAL USER POSTINGS OF THE DAY (WITH SUSPICIOUS POST DELETION) */}
       {/* -------------------------------------------------------------------- */}
+        </>
+      )}
+
+      {adminSection === "users" && (
+        <>
       <section className="mt-8 card p-5 sm:p-6 border-line bg-surface shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div>
@@ -872,6 +914,11 @@ export default function AdminPage() {
       {/* -------------------------------------------------------------------- */}
       {/* REAL USERS DIRECTORY & MANUAL ENTRY BLOCK CONTROLS */}
       {/* -------------------------------------------------------------------- */}
+        </>
+      )}
+
+      {adminSection === "users" && (
+        <>
       <section className="mt-8 card p-5 sm:p-6 border-line bg-surface shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div className="flex items-center gap-2">
@@ -1032,11 +1079,11 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+        </>
+      )}
 
-      {/* -------------------------------------------------------------------- */}
-      {/* INSTANT BURST ENGINE SECTION */}
-      {/* -------------------------------------------------------------------- */}
       {/* ─── Manual Stipulated Trader Post ───────────────────────────── */}
+      {adminSection === "post" && (
       <section className="mt-8 card p-5 sm:p-6 border-brand/30 bg-surface">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -1161,8 +1208,10 @@ export default function AdminPage() {
           </div>
         </form>
       </section>
+      )}
 
       {/* ─── Stipulated Traders Chat Room ────────────────────────────── */}
+      {adminSection === "chat" && (
       <section className="mt-8 card p-5 sm:p-6 border-brand/30 bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
@@ -1318,8 +1367,11 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+      )}
 
       {/* ─── Instant Burst Engine ────────────────────────────────────── */}
+      {adminSection === "overview" && (
+        <>
       <section className="mt-8 card p-5 sm:p-6 border-brand/30 bg-surface">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -1501,6 +1553,8 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

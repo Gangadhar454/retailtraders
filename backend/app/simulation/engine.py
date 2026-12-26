@@ -17,8 +17,10 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.market_calendar import is_nse_trading_day
 from app.models import BrokerName, LinkedBroker, PnLRecord, PnLSource, User, utcnow
 from app.core.security import hash_password
+from app.services.market_quotes import generate_realistic_trade_details, refresh_live_spots
 from app.simulation.cohort import PERSONAS, Persona
 
 logger = logging.getLogger("netpnl.simulation")
@@ -74,10 +76,9 @@ def now_ist() -> datetime:
 
 
 def is_market_open_ist() -> bool:
-    """Checks if current IST time falls within NSE/BSE market hours (09:15 to 15:45 Mon-Fri)."""
+    """Checks if current IST time falls within NSE/BSE market hours (09:15 to 15:45 Mon-Fri, excluding NSE holidays)."""
     current = now_ist()
-    # Monday = 0, Friday = 4, Saturday = 5, Sunday = 6
-    if current.weekday() >= 5:
+    if not is_nse_trading_day(current.date()):
         return False
     market_open = time(9, 15)
     market_close = time(15, 45)
@@ -418,8 +419,9 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
     for active traders, keeping the Live Tape buzzing dynamically.
     """
     await ensure_cohort_seeded(db)
+    await refresh_live_spots()
 
-    today = date.today()
+    today = now_ist().date()
     now_utc = datetime.now(timezone.utc)
     persona_map = {p["username"]: p for p in PERSONAS}
     created_entries: list[dict[str, Any]] = []
@@ -494,6 +496,10 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
                 else PnLSource.ANGEL_ONE
             )
 
+            trade_details = generate_realistic_trade_details(
+                persona_info["archetype"], pnl, trades, today
+            )
+
             record = PnLRecord(
                 record_id=uuid.uuid4(),
                 user_id=user.user_id,
@@ -505,6 +511,7 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
                 has_manual_entry=not record_verified,
                 manual_net_pnl=None if record_verified else pnl,
                 trade_count=trades,
+                trade_details=trade_details,
                 notes=None,
                 is_simulated=True,
                 created_at=now_utc,
@@ -544,6 +551,9 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
 
             rec.trade_count += extra_trades
             rec.net_pnl = round(rec.net_pnl + delta, 2)
+            rec.trade_details = generate_realistic_trade_details(
+                persona_info["archetype"], rec.net_pnl, rec.trade_count, today
+            )
             if rec.has_manual_entry:
                 rec.manual_net_pnl = rec.net_pnl
             rec.notes = None

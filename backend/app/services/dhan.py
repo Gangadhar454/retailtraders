@@ -50,6 +50,7 @@ class DhanSnapshot:
     win_rate: float | None = None
     holdings_value: float = 0.0
     trades: list[DhanTrade] = field(default_factory=list)
+    trade_details: list[dict[str, object]] = field(default_factory=list)
 
 
 class DhanClient:
@@ -278,6 +279,7 @@ class DhanClient:
         realized = 0.0
         unrealized = 0.0
         trades: list[DhanTrade] = []
+        trade_details: list[dict[str, object]] = []
         now_utc = datetime.now(timezone.utc)
         wins = 0
         closed_positions = 0
@@ -290,11 +292,26 @@ class DhanClient:
             realized += r_pnl
             unrealized += u_pnl
             symbol = str(pos.get("tradingSymbol") or pos.get("customSymbol") or "TRADE")
+            qty = int(float(pos.get("buyQty") or pos.get("dayBuyQty") or 0))
+            buy_p = round(float(pos.get("buyAvg") or 0.0), 2)
+            sell_p = round(float(pos.get("sellAvg") or 0.0), 2)
             if r_pnl != 0:
                 closed_positions += 1
                 if r_pnl > 0:
                     wins += 1
                 trades.append(DhanTrade(symbol=symbol, trade_date=now_utc, pnl=round(r_pnl, 2)))
+                trade_details.append(
+                    {
+                        "symbol": symbol,
+                        "qty": abs(qty),
+                        "buy_price": buy_p,
+                        "sell_price": sell_p,
+                        "pnl": round(r_pnl, 2),
+                    }
+                )
+
+        trade_details.sort(key=lambda d: abs(float(d["pnl"])), reverse=True)
+        trade_details = trade_details[:25]
 
         trade_count = len(raw_trades) if raw_trades else len(trades)
         win_rate = (
@@ -307,4 +324,5 @@ class DhanClient:
             trade_count=trade_count,
             win_rate=win_rate,
             trades=trades,
+            trade_details=trade_details,
         )

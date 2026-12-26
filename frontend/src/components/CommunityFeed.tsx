@@ -7,6 +7,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { BrokerIcon } from "@/components/BrokerIcon";
 import { PostReactions } from "@/components/PostReactions";
 import { TopPerformerSpotlight } from "@/components/TopPerformerSpotlight";
+import { TradeDetailsChips } from "@/components/TradeDetailsChips";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { socialApi } from "@/lib/api";
 import {
@@ -170,6 +171,7 @@ function FeedPostCard({
                     entry.trade_count === 1 ? "trade" : "trades"
                   }.`}
             </p>
+            <TradeDetailsChips details={entry.trade_details} />
           </div>
         </div>
 

@@ -62,6 +62,7 @@ class AngelOneSnapshot:
     win_rate: float | None = None
     holdings_value: float = 0.0
     trades: list[AngelOneTrade] = field(default_factory=list)
+    trade_details: list[dict[str, object]] = field(default_factory=list)
 
 
 class AngelOneClient:
@@ -144,10 +145,30 @@ class AngelOneClient:
                 status_code=404,
             )
 
-        realized = sum(_as_float(row.get("realised", row.get("realized"))) for row in rows)
-        unrealized = sum(
-            _as_float(row.get("unrealised", row.get("unrealized"))) for row in rows
-        )
+        realized = 0.0
+        unrealized = 0.0
+        trade_details: list[dict[str, object]] = []
+        for row in rows:
+            r_pnl = _as_float(row.get("realised", row.get("realized")))
+            realized += r_pnl
+            unrealized += _as_float(row.get("unrealised", row.get("unrealized")))
+            sym = str(row.get("tradingsymbol") or row.get("symbolname") or "").strip()
+            qty = int(_as_float(row.get("buyqty") or row.get("cfbuyqty") or row.get("netqty")))
+            buy_p = round(_as_float(row.get("buyavgprice") or row.get("totalbuyavgprice")), 2)
+            sell_p = round(_as_float(row.get("sellavgprice") or row.get("totalsellavgprice")), 2)
+            if sym and (r_pnl != 0 or qty > 0):
+                trade_details.append(
+                    {
+                        "symbol": sym,
+                        "qty": abs(qty),
+                        "buy_price": buy_p,
+                        "sell_price": sell_p,
+                        "pnl": round(r_pnl, 2),
+                    }
+                )
+        trade_details.sort(key=lambda d: abs(float(d["pnl"])), reverse=True)
+        trade_details = trade_details[:25]
+
         trades = await self._fetch_trades(access_token)
 
         return AngelOneSnapshot(
@@ -156,6 +177,7 @@ class AngelOneClient:
             trade_count=len(trades),
             win_rate=None,
             trades=trades,
+            trade_details=trade_details,
         )
 
     async def _fetch_trades(self, access_token: str) -> list[AngelOneTrade]:

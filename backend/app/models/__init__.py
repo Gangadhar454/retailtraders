@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -179,6 +180,7 @@ class PnLRecord(Base):
         Enum(PnLSource, name="pnl_source_enum"), default=PnLSource.MANUAL
     )
     trade_count: Mapped[int] = mapped_column(Integer, default=0)
+    trade_details: Mapped[list[dict[str, object]] | None] = mapped_column(JSON, nullable=True)
     win_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes: Mapped[str | None] = mapped_column(String(280), nullable=True)
     shareable_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)

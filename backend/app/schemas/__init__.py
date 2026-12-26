@@ -215,6 +215,14 @@ class PnLCreateRequest(BaseModel):
         return value
 
 
+class TradeDetailItem(BaseModel):
+    symbol: str
+    qty: int
+    buy_price: float
+    sell_price: float
+    pnl: float
+
+
 class PnLRecordOut(ORMModel):
     record_id: uuid.UUID
     user_id: uuid.UUID
@@ -224,6 +232,7 @@ class PnLRecordOut(ORMModel):
     broker_source: str | None = None
     source: PnLSource
     trade_count: int = 0
+    trade_details: list[TradeDetailItem] | None = None
     win_rate: float | None = None
     notes: str | None = None
     manual_net_pnl: float | None = None
@@ -361,6 +370,7 @@ class LeaderboardEntry(BaseModel):
     is_verified: bool
     broker_source: str | None = None
     trade_count: int = 0
+    trade_details: list[TradeDetailItem] | None = None
     record_date: date_type
     created_at: UtcDateTime | None = None
     note: str | None = None
@@ -572,6 +582,7 @@ class PnlMessageSnapshot(BaseModel):
     is_verified: bool = False
     broker_source: str | None = None
     trade_count: int = 0
+    trade_details: list[TradeDetailItem] | None = None
     notes: str | None = None
 
 

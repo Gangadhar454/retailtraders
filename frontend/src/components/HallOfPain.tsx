@@ -8,6 +8,7 @@ import { BrokerIcon } from "@/components/BrokerIcon";
 import { DonateModal } from "@/components/DonateModal";
 import { PnlTicker } from "@/components/AnimatedNumber";
 import { PostReactions } from "@/components/PostReactions";
+import { TradeDetailsChips } from "@/components/TradeDetailsChips";
 import { UserHoverCard } from "@/components/UserHoverCard";
 import { UnverifiedBadge, VerifiedBadge } from "@/components/VerifiedBadge";
 import { avatarInk, avatarTint, formatDate, formatPostDateTime, initials, pnlTone } from "@/lib/format";
@@ -232,6 +233,7 @@ function LeaderboardRow({
               </span>
             )}
           </div>
+          <TradeDetailsChips details={entry.trade_details} />
           {mode === "cumulative" ? (
             <div className="mt-2">
               <PostReactions

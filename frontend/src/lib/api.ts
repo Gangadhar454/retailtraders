@@ -428,6 +428,17 @@ export const publicApi = {
       auth: Boolean(getAccessToken()),
     }),
 
+  userTradeBook: (
+    username: string,
+    params: { limit?: number; offset?: number } = {},
+  ): Promise<import("@/lib/types").TradeBookResponse> => {
+    const q = new URLSearchParams();
+    if (params.limit) q.set("limit", String(params.limit));
+    if (params.offset) q.set("offset", String(params.offset));
+    const qs = q.toString();
+    return apiFetch(`/api/v1/users/${encodeURIComponent(username)}/trade-book${qs ? `?${qs}` : ""}`);
+  },
+
   followers: (
     username: string,
     limit = 50,

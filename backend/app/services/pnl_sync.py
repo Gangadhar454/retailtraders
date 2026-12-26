@@ -343,6 +343,10 @@ async def sync_user_broker(
 
     # Recompute the daily aggregate record
     record = await _recalculate_daily_record(db, user, target)
+    snap_details = getattr(snapshot, "trade_details", None)
+    if snap_details:
+        record.trade_details = snap_details
+        await db.flush()
     return record, broker_fetched_pnl, broker_label
 
 

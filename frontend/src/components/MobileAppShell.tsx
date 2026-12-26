@@ -9,6 +9,7 @@ import { DailyCampaignModal } from "@/components/DailyCampaignModal";
 import { EditProfileModal } from "@/components/EditProfileModal";
 import { HowItWorksModal } from "@/components/HowItWorksModal";
 import { BrokerIcon } from "@/components/BrokerIcon";
+import { TradeDetailsChips } from "@/components/TradeDetailsChips";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -163,6 +164,8 @@ export function MobileAppShell() {
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const chatBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const handlingPopRef = useRef(false);
+  const prevDepthRef = useRef(0);
   const [incomingBanner, setIncomingBanner] = useState<{
     sender: string;
     body: string;
@@ -283,6 +286,46 @@ export function MobileAppShell() {
       void ln.requestPermissions().catch(() => {});
     }
   }, []);
+
+  // Mobile browser Back button navigation within app views
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const depth =
+      (activeTab !== "pulse" ? 1 : 0) +
+      (inChatThread ? 1 : 0) +
+      (editProfileOpen || newChatOpen || helpOpen ? 1 : 0);
+
+    if (depth > prevDepthRef.current && !handlingPopRef.current) {
+      window.history.pushState({ netpnlNav: depth }, "", window.location.href);
+    }
+    prevDepthRef.current = depth;
+  }, [activeTab, inChatThread, editProfileOpen, newChatOpen, helpOpen]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      handlingPopRef.current = true;
+      if (editProfileOpen) {
+        setEditProfileOpen(false);
+      } else if (newChatOpen) {
+        setNewChatOpen(false);
+      } else if (helpOpen) {
+        setHelpOpen(false);
+      } else if (inChatThread) {
+        if (chatBackHandlerRef.current) {
+          chatBackHandlerRef.current();
+        }
+        setInChatThread(false);
+      } else if (activeTab !== "pulse") {
+        setActiveTab("pulse");
+      }
+      setTimeout(() => {
+        handlingPopRef.current = false;
+      }, 0);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [activeTab, inChatThread, editProfileOpen, newChatOpen, helpOpen]);
 
   // Parallel prefetch of Sentiment + Feed + Communities on mount for instant tab switches
   useEffect(() => {
@@ -1429,6 +1472,8 @@ export function MobileAppShell() {
                         </span>
                       </div>
 
+                      <TradeDetailsChips details={entry.trade_details} compact />
+
                       {entry.note && (
                         <p className="mt-3 line-clamp-3 text-[13px] leading-relaxed text-ink-soft">
                           {entry.note}
@@ -1621,7 +1666,11 @@ export function MobileAppShell() {
                         <span>{c.groups.length} groups</span>
                         {c.cumulative_verified_pnl !== undefined &&
                           c.cumulative_verified_pnl !== 0 && (
-                            <span className="font-mono font-semibold text-foreground">
+                            <span
+                              className={`font-mono font-semibold ${
+                                c.cumulative_verified_pnl > 0 ? "text-profit" : "text-loss"
+                              }`}
+                            >
                               {formatSignedCompact(c.cumulative_verified_pnl)} verified
                             </span>
                           )}

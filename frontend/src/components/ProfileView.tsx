@@ -22,13 +22,16 @@ import {
   avatarInk,
   avatarTint,
   formatDateLong,
+  formatDate,
   formatINR,
   formatPercent,
   formatSignedINR,
   initials,
   pnlTone,
 } from "@/lib/format";
-import type { UserProfile } from "@/lib/types";
+import { BrokerIcon } from "@/components/BrokerIcon";
+import { TradeDetailsChips } from "@/components/TradeDetailsChips";
+import type { TradeBookEntry, UserProfile } from "@/lib/types";
 
 const PerformanceOrb = dynamic(() => import("@/components/three/PerformanceOrb"), {
   ssr: false,
@@ -87,6 +90,36 @@ export function ProfileView({ username }: { username: string }) {
   const [followingCount, setFollowingCount] = useState(0);
   const [isFollowing, setIsFollowing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
+  const [tradeBookOpen, setTradeBookOpen] = useState(false);
+  const [tradeBookLoading, setTradeBookLoading] = useState(false);
+  const [tradeBookLoaded, setTradeBookLoaded] = useState(false);
+  const [tradeBookEntries, setTradeBookEntries] = useState<TradeBookEntry[]>([]);
+  const [tradeBookHasMore, setTradeBookHasMore] = useState(false);
+  const [tradeBookTotal, setTradeBookTotal] = useState(0);
+  const [tradeBookError, setTradeBookError] = useState<string | null>(null);
+
+  const loadTradeBook = useCallback(
+    async (offset = 0) => {
+      setTradeBookLoading(true);
+      setTradeBookError(null);
+      try {
+        const res = await publicApi.userTradeBook(username, { limit: 10, offset });
+        setTradeBookEntries((prev) =>
+          offset === 0 ? res.entries : [...prev, ...res.entries],
+        );
+        setTradeBookHasMore(res.has_more);
+        setTradeBookTotal(res.total);
+        setTradeBookLoaded(true);
+      } catch (err) {
+        setTradeBookError(
+          err instanceof Error ? err.message : "Could not load trade book.",
+        );
+      } finally {
+        setTradeBookLoading(false);
+      }
+    },
+    [username],
+  );
 
   const load = useCallback(() => publicApi.profile(username), [username]);
   const { data, loading, error } = usePolling<UserProfile>(load, 15_000, true, username);
@@ -524,6 +557,105 @@ export function ProfileView({ username }: { username: string }) {
             hint={`${winDays} ${winDays === 1 ? "win" : "wins"} · ${lossDays} ${lossDays === 1 ? "loss" : "losses"}`}
           />
         </div>
+      </section>
+
+      {/* Lazy-Loaded Daily Trade Book (Available from 26 Dec 2026) --------- */}
+      <section className="mt-4 card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-semibold text-foreground">
+              Daily Trade Book
+            </h2>
+            <p className="mt-0.5 text-[11.5px] text-muted">
+              Scrip-level trade book is available from <strong className="text-foreground">26 Dec 2026</strong> onward.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !tradeBookOpen;
+              setTradeBookOpen(next);
+              if (next && !tradeBookLoaded && !tradeBookLoading) {
+                void loadTradeBook(0);
+              }
+            }}
+            className="btn-base btn-secondary px-4 py-2 text-xs font-bold cursor-pointer"
+          >
+            {tradeBookOpen ? "Hide Trade Book" : "📒 Open Trade Book"}
+          </button>
+        </div>
+
+        {tradeBookOpen && (
+          <div className="mt-4 border-t border-line pt-4 space-y-3">
+            {tradeBookError && (
+              <div className="rounded-lg border border-loss/30 bg-loss-soft p-3 text-xs text-loss">
+                {tradeBookError}
+              </div>
+            )}
+
+            {tradeBookLoading && tradeBookEntries.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">
+                Loading trade book...
+              </p>
+            ) : tradeBookEntries.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">
+                No scrip-level sessions recorded on or after 26 Dec 2026 yet.
+              </p>
+            ) : (
+              <>
+                <div className="text-[11px] font-medium text-muted">
+                  Showing {tradeBookEntries.length} of {tradeBookTotal} sessions (since 26 Dec 2026)
+                </div>
+                <div className="space-y-2.5">
+                  {tradeBookEntries.map((day) => {
+                    const isProfit = day.net_pnl >= 0;
+                    return (
+                      <div
+                        key={day.record_id}
+                        className="rounded-xl border border-line bg-surface-alt/40 p-3.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-mono font-bold text-foreground">
+                              {formatDate(day.date)}
+                            </span>
+                            {day.broker_source && (
+                              <BrokerIcon brokerSource={day.broker_source} size="xs" />
+                            )}
+                            <span className="text-muted">
+                              {day.trade_count} {day.trade_count === 1 ? "trade" : "trades"}
+                            </span>
+                          </div>
+                          <span
+                            className={`font-mono text-sm font-extrabold ${
+                              isProfit ? "text-profit" : "text-loss"
+                            }`}
+                          >
+                            {formatSignedINR(day.net_pnl)}
+                          </span>
+                        </div>
+                        <TradeDetailsChips details={day.trade_details} />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {tradeBookHasMore && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      disabled={tradeBookLoading}
+                      onClick={() => void loadTradeBook(tradeBookEntries.length)}
+                      className="btn-base btn-secondary px-4 py-2 text-xs font-semibold cursor-pointer"
+                    >
+                      {tradeBookLoading ? "Loading..." : "Load more days"}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 3D + QR --------------------------------------------------------- */}

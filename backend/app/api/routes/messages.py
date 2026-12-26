@@ -818,6 +818,7 @@ async def send_message_to_conversation(
             is_verified=bool(rec.is_verified),
             broker_source=rec.broker_source,
             trade_count=int(rec.trade_count or 0),
+            trade_details=rec.trade_details,
             notes=rec.notes,
         )
         pnl_snapshot_json = snap.model_dump_json()
@@ -1050,6 +1051,7 @@ async def send_message_to_user(
             is_verified=bool(rec.is_verified),
             broker_source=rec.broker_source,
             trade_count=int(rec.trade_count or 0),
+            trade_details=rec.trade_details,
             notes=rec.notes,
         ).model_dump_json()
 

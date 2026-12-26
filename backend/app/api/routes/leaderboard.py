@@ -17,6 +17,7 @@ from app.schemas import (
     PublicUser,
     SentimentResponse,
 )
+from app.core.market_calendar import get_nse_holiday_name
 from app.services.presence import _get_redis
 
 # Short-lived in-memory + Redis cache for expensive dashboard aggregate queries
@@ -100,14 +101,16 @@ async def _effective_display_day(
     ist = timezone(timedelta(hours=5, minutes=30))
     now_ist = datetime.now(ist)
     today = now_ist.date()
+    holiday_name = get_nse_holiday_name(today)
 
-    has_today = await db.scalar(
-        select(PnLRecord.record_id)
-        .where(PnLRecord.date == today, PnLRecord.net_pnl != 0)
-        .limit(1)
-    )
-    if has_today is not None:
-        return today, None
+    if holiday_name is None:
+        has_today = await db.scalar(
+            select(PnLRecord.record_id)
+            .where(PnLRecord.date == today, PnLRecord.net_pnl != 0)
+            .limit(1)
+        )
+        if has_today is not None:
+            return today, None
 
     latest_day = await db.scalar(
         select(func.max(PnLRecord.date)).where(
@@ -119,12 +122,14 @@ async def _effective_display_day(
         return today, None
 
     label = latest_day.strftime("%a, %d %b")
-    if now_ist.weekday() >= 5:
-        notice = f"Markets are closed today · Showing {label} session"
+    if holiday_name:
+        notice = f"Markets are closed today ({holiday_name}) · Showing {label} data"
+    elif now_ist.weekday() >= 5:
+        notice = f"Markets are closed today · Showing {label} data"
     elif now_ist.hour < 9:
-        notice = f"Markets open at 9:00 AM IST · Showing {label} session"
+        notice = f"Markets open at 9:00 AM IST · Showing {label} data"
     else:
-        notice = f"Waiting for today's trades · Showing {label} session"
+        notice = f"Waiting for today's trades · Showing {label} data"
     return latest_day, notice
 
 
@@ -601,6 +606,7 @@ async def leaderboard(
             is_verified=record.is_verified,
             broker_source=record.broker_source,
             trade_count=record.trade_count,
+            trade_details=record.trade_details,
             record_date=record.date,
             created_at=record.created_at,
             note=record.notes,
