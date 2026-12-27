@@ -29,6 +29,7 @@ import {
   initials,
   pnlTone,
 } from "@/lib/format";
+import { AnimatedEquityWalker } from "@/components/AnimatedEquityWalker";
 import { BrokerIcon } from "@/components/BrokerIcon";
 import { TradeDetailsChips } from "@/components/TradeDetailsChips";
 import type { TradeBookEntry, UserProfile } from "@/lib/types";
@@ -103,6 +104,7 @@ export function ProfileView({
   const [tradeBookHasMore, setTradeBookHasMore] = useState(false);
   const [tradeBookTotal, setTradeBookTotal] = useState(0);
   const [tradeBookError, setTradeBookError] = useState<string | null>(null);
+  const [showAnimatedMap, setShowAnimatedMap] = useState(false);
 
   const loadTradeBook = useCallback(
     async (offset = 0) => {
@@ -677,26 +679,57 @@ export function ProfileView({
             <h2 className="text-[15px] font-semibold text-foreground">
               Performance map
             </h2>
-            <div className="flex items-center gap-3 text-[11px] text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-profit" /> equity
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-loss" /> drawdown
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-muted" /> peak
-              </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded-lg border border-line bg-surface-alt p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setShowAnimatedMap(false)}
+                  className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    !showAnimatedMap
+                      ? "bg-surface text-foreground shadow-2xs"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  3D Map
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAnimatedMap(true)}
+                  className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    showAnimatedMap
+                      ? "bg-brand text-white shadow-2xs"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  🏃 Animated Walk
+                </button>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-profit" /> equity
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-loss" /> drawdown
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-muted" /> peak
+                </span>
+              </div>
             </div>
           </div>
 
           <div className="mt-2 h-[340px] sm:h-[420px]">
-            <PerformanceOrb timeline={timeline} stats={stats} className="h-full w-full" />
+            {showAnimatedMap ? (
+              <AnimatedEquityWalker timeline={timeline} className="h-full w-full" />
+            ) : (
+              <PerformanceOrb timeline={timeline} stats={stats} className="h-full w-full" />
+            )}
           </div>
 
-          <p className="text-center text-[11px] text-muted">
-            Height is cumulative P&amp;L, depth is distance below the
-            high-water mark. Drag the model to inspect it.
+          <p className="mt-2 text-center text-[11px] text-muted">
+            {showAnimatedMap
+              ? "Watch the trader walk across each session — green climbs up on profit, red steps down on loss."
+              : "Height is cumulative P&L, depth is distance below the high-water mark. Drag the model to inspect it."}
           </p>
         </div>
 
