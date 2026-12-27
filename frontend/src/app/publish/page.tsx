@@ -9,7 +9,7 @@ import { UnverifiedBadge, VerifiedBadge } from "@/components/VerifiedBadge";
 import { ApiError, publicApi, userApi } from "@/lib/api";
 import { formatDate, formatRelative, formatSignedINR } from "@/lib/format";
 import { usePolling } from "@/lib/hooks";
-import type { BrokerOption, LinkedBroker, PublishDay, PublishItem } from "@/lib/types";
+import type { BrokerOption, BrokerSyncJob, LinkedBroker, PublishDay, PublishItem } from "@/lib/types";
 
 type Mode = "manual" | "broker";
 
@@ -76,6 +76,8 @@ function PublishView() {
   const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [syncJob, setSyncJob] = useState<BrokerSyncJob | null>(null);
+  const [historySyncBusy, setHistorySyncBusy] = useState(false);
 
   // Day-by-day publish history (newest first, lazily paged).
   const [history, setHistory] = useState<PublishDay[]>([]);
@@ -146,6 +148,66 @@ function PublishView() {
     historyBusyRef.current = false;
     void loadHistoryPage(0, true);
   }, [loadHistoryPage]);
+
+  // Resume polling any active 1-year sync job on page load
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    userApi
+      .listSyncJobs()
+      .then((jobs) => {
+        if (cancelled || !jobs.length) return;
+        const match = jobs.find(
+          (j) =>
+            j.broker_name.toLowerCase().replace(/\s+/g, "_") === selectedBroker &&
+            (j.status === "QUEUED" || j.status === "RUNNING"),
+        );
+        if (match) setSyncJob(match);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user, selectedBroker]);
+
+  // Poll active sync job progress every 2s
+  useEffect(() => {
+    if (!syncJob || (syncJob.status !== "QUEUED" && syncJob.status !== "RUNNING")) {
+      return;
+    }
+    const timer = window.setInterval(async () => {
+      try {
+        const updated = await userApi.getSyncJob(syncJob.job_id);
+        setSyncJob(updated);
+        if (updated.status === "COMPLETED") {
+          setSuccess(updated.message || "1-year tradebook synced successfully.");
+          void refresh();
+          refreshHistory();
+        } else if (updated.status === "FAILED") {
+          setError(updated.error_detail || updated.message || "1-year sync failed.");
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [syncJob, refresh, refreshHistory]);
+
+  const startOneYearSync = useCallback(async () => {
+    setHistorySyncBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const job = await userApi.startHistoricalSync(selectedBroker, 365);
+      setSyncJob(job);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not start 1-year tradebook sync.",
+      );
+    } finally {
+      setHistorySyncBusy(false);
+    }
+  }, [selectedBroker]);
 
   const publishFromBroker = useCallback(async () => {
     setBusy(true);
@@ -692,16 +754,79 @@ function PublishView() {
                         {busy ? "Connecting…" : `Reconnect ${brokerLabel}`}
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={publishFromBroker}
-                        disabled={busy || !canFetch}
-                        className="btn-base btn-primary mt-4"
-                      >
-                        {busy
-                          ? "Fetching from broker…"
-                          : "Fetch today's realised P&L from broker"}
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={publishFromBroker}
+                          disabled={busy || !canFetch}
+                          className="btn-base btn-primary"
+                        >
+                          {busy
+                            ? "Fetching from broker…"
+                            : "Fetch today's realised P&L from broker"}
+                        </button>
+
+                        {(selectedBroker === "upstox" || selectedBroker === "dhan") && (
+                          <button
+                            type="button"
+                            onClick={startOneYearSync}
+                            disabled={
+                              historySyncBusy ||
+                              syncJob?.status === "QUEUED" ||
+                              syncJob?.status === "RUNNING"
+                            }
+                            className="btn-base btn-secondary"
+                          >
+                            {syncJob?.status === "QUEUED" || syncJob?.status === "RUNNING"
+                              ? `Syncing 1Y (${syncJob.completed_chunks}/${syncJob.total_chunks})…`
+                              : "Sync 1-Year Tradebook"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {selectedBroker === "angel_one" && (
+                      <p className="mt-2.5 text-[11px] text-muted">
+                        Note: Angel One SmartAPI only exposes today&apos;s trades — daily sync builds your verified history automatically.
+                      </p>
+                    )}
+
+                    {syncJob && (
+                      <div className="mt-3 rounded-lg border border-line bg-surface-alt p-3">
+                        <div className="flex items-center justify-between gap-2 text-[12px]">
+                          <span className="font-semibold text-foreground">
+                            {syncJob.broker_name} 1-Year Tradebook Sync
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                              syncJob.status === "COMPLETED"
+                                ? "bg-profit-soft text-profit"
+                                : syncJob.status === "FAILED"
+                                  ? "bg-loss-soft text-loss"
+                                  : "bg-brand-soft text-brand"
+                            }`}
+                          >
+                            {syncJob.status}
+                          </span>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
+                          <div
+                            className="h-full rounded-full bg-brand transition-all duration-300"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.round(
+                                  (syncJob.completed_chunks / Math.max(1, syncJob.total_chunks)) *
+                                    100,
+                                ),
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-muted">
+                          {syncJob.message || `${syncJob.trades_fetched} trades processed`}
+                        </p>
+                      </div>
                     )}
                   </>
                 ) : (

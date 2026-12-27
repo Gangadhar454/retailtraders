@@ -268,6 +268,58 @@ class DhanClient:
         payload = resp.json() if resp.content else []
         return payload if isinstance(payload, list) else []
 
+    async def fetch_historical_trades_page(
+        self,
+        access_token: str,
+        *,
+        from_date_str: str,
+        to_date_str: str,
+        page_number: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Fetch one page of DhanHQ v2 historical trades (YYYY-MM-DD, 0-indexed page)."""
+        import asyncio
+
+        headers = {
+            "Accept": "application/json",
+            "access-token": access_token,
+        }
+        url = f"{self.api_base}/trades/{from_date_str}/{to_date_str}/{page_number}"
+
+        for attempt in range(4):
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as http:
+                    resp = await http.get(url, headers=headers)
+            except httpx.HTTPError as exc:
+                if attempt == 3:
+                    raise DhanError(f"Could not reach Dhan: {exc}") from exc
+                await asyncio.sleep(1.5 * (attempt + 1))
+                continue
+
+            if resp.status_code == 429:
+                retry_after = float(resp.headers.get("Retry-After") or (2 ** attempt))
+                await asyncio.sleep(min(retry_after, 10.0))
+                continue
+            if resp.status_code == 401:
+                raise DhanError(
+                    "Your Dhan session has expired. Reconnect Dhan to continue syncing.",
+                    status_code=401,
+                )
+            if resp.status_code == 404:
+                return []
+            if resp.status_code >= 400:
+                raise DhanError(
+                    f"Dhan historical trades failed ({resp.status_code}).",
+                    status_code=502,
+                )
+
+            payload = resp.json() if resp.content else []
+            if isinstance(payload, dict):
+                data = payload.get("data")
+                return data if isinstance(data, list) else []
+            return payload if isinstance(payload, list) else []
+
+        raise DhanError("Dhan rate limit exceeded during historical sync.", status_code=429)
+
     async def fetch_snapshot(self, access_token: str) -> DhanSnapshot:
         return await self.fetch_pnl_snapshot(access_token)
 

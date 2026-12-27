@@ -5,7 +5,7 @@ from datetime import date
 from urllib.parse import quote
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession, OptionalUser
@@ -589,7 +589,10 @@ async def get_user_trade_book(
 
     base_filter = (
         PnLRecord.user_id == user.user_id,
-        PnLRecord.date >= TRADE_BOOK_START_DATE,
+        or_(
+            PnLRecord.date >= TRADE_BOOK_START_DATE,
+            PnLRecord.trade_details.isnot(None),
+        ),
         PnLRecord.net_pnl != 0,
     )
 

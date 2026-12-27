@@ -266,6 +266,70 @@ class UpstoxClient:
             return []
         raise last_error or UpstoxError("Upstox returned no data")
 
+    async def fetch_historical_pnl_page(
+        self,
+        access_token: str,
+        *,
+        segment: str,
+        financial_year: str,
+        from_date_str: str,
+        to_date_str: str,
+        page_number: int = 1,
+        page_size: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Fetch one page of Upstox realised P&L report (already FIFO-matched)."""
+        import asyncio
+        from urllib.parse import urlencode
+
+        query = urlencode(
+            {
+                "from_date": from_date_str,
+                "to_date": to_date_str,
+                "segment": segment,
+                "financial_year": financial_year,
+                "page_number": page_number,
+                "page_size": page_size,
+            }
+        )
+        headers = {**_JSON, "Authorization": f"Bearer {access_token}"}
+        url = f"{self.api_base}/trade/profit-loss/data?{query}"
+
+        for attempt in range(4):
+            try:
+                async with httpx.AsyncClient(timeout=25) as client:
+                    response = await client.get(url, headers=headers)
+            except httpx.HTTPError as exc:
+                if attempt == 3:
+                    raise UpstoxError(f"Could not reach Upstox: {exc}") from exc
+                await asyncio.sleep(1.5 * (attempt + 1))
+                continue
+
+            if response.status_code == 429:
+                retry_after = float(response.headers.get("Retry-After") or (2 ** attempt))
+                await asyncio.sleep(min(retry_after, 10.0))
+                continue
+            if response.status_code == 401:
+                raise UpstoxError(
+                    "Your Upstox session has expired. Reconnect the broker to continue syncing.",
+                    status_code=401,
+                )
+            if response.status_code in (400, 404):
+                # Segment/FY with zero trades often returns 400/404 on Upstox
+                return []
+            if response.status_code >= 400:
+                raise UpstoxError(
+                    _friendly_error(
+                        _safe_json(response),
+                        f"Upstox P&L report failed ({response.status_code}).",
+                    ),
+                    status_code=502,
+                )
+
+            payload = _safe_json(response)
+            return _rows_from_payload(payload) if isinstance(payload, dict) else []
+
+        raise UpstoxError("Upstox rate limit exceeded during historical sync.", status_code=429)
+
     async def _get(self, access_token: str, path: str) -> dict[str, Any]:
         headers = {**_JSON, "Authorization": f"Bearer {access_token}"}
         url = f"{self.api_base}{path}"

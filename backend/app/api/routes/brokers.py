@@ -2,23 +2,25 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode, urlparse
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
 from app.core.security import new_state_token
-from app.models import BrokerName, LinkedBroker, OAuthState, User
+from app.models import BrokerName, BrokerSyncJob, LinkedBroker, OAuthState, User
 from app.schemas import (
     BrokerCallbackRequest,
     BrokerLinkResponse,
     BrokerOptionOut,
+    BrokerSyncJobOut,
     LinkedBrokerOut,
 )
+from app.services.historical_sync import run_historical_sync_job
 from app.services.broker_base import BrokerError
 from app.services.angel_one import AngelOneClient, AngelOneTokenSet
 from app.services.dhan import DhanClient, DhanTokenSet
@@ -218,6 +220,127 @@ async def angel_one_publisher_callback(
 @router.get("/", response_model=list[LinkedBrokerOut])
 async def list_brokers(user: CurrentUser) -> list[LinkedBrokerOut]:
     return [_to_out(b) for b in user.linked_brokers if b.is_active]
+
+
+def _job_to_out(job: BrokerSyncJob) -> BrokerSyncJobOut:
+    return BrokerSyncJobOut(
+        job_id=job.job_id,
+        broker_name=job.broker_name.value if hasattr(job.broker_name, "value") else str(job.broker_name),
+        status=job.status,
+        from_date=job.from_date,
+        to_date=job.to_date,
+        total_chunks=job.total_chunks,
+        completed_chunks=job.completed_chunks,
+        trades_fetched=job.trades_fetched,
+        days_synced=job.days_synced,
+        message=job.message,
+        error_detail=job.error_detail,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+    )
+
+
+@router.post(
+    "/{broker}/sync-history",
+    response_model=BrokerSyncJobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def start_historical_sync(
+    broker: str,
+    background_tasks: BackgroundTasks,
+    user: CurrentUser,
+    db: DbSession,
+    days: int = Query(default=365, ge=7, le=365),
+) -> BrokerSyncJobOut:
+    """Queue an async 1-year historical tradebook sync (returns 202 immediately)."""
+    broker_name, _ = _resolve_broker(broker)
+    if broker_name not in (BrokerName.UPSTOX, BrokerName.DHAN):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"{broker_name.value}'s API only exposes today's trades — 1-year historical "
+                "tradebook sync is currently supported for Upstox and Dhan."
+            ),
+        )
+
+    link = await db.scalar(
+        select(LinkedBroker).where(
+            LinkedBroker.user_id == user.user_id,
+            LinkedBroker.broker_name == broker_name,
+            LinkedBroker.is_active.is_(True),
+        )
+    )
+    if link is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Please connect {broker_name.value} first before syncing 1-year history.",
+        )
+
+    # Idempotent guard: return existing active job if user double-clicked
+    existing = await db.scalar(
+        select(BrokerSyncJob)
+        .where(
+            BrokerSyncJob.user_id == user.user_id,
+            BrokerSyncJob.broker_name == broker_name,
+            BrokerSyncJob.status.in_(["QUEUED", "RUNNING"]),
+        )
+        .order_by(BrokerSyncJob.created_at.desc())
+    )
+    if existing is not None:
+        return _job_to_out(existing)
+
+    to_date = datetime.now(timezone.utc).date()
+    from_date = to_date - timedelta(days=days)
+    job = BrokerSyncJob(
+        user_id=user.user_id,
+        broker_name=broker_name,
+        status="QUEUED",
+        from_date=from_date,
+        to_date=to_date,
+        total_chunks=max(1, (days + 29) // 30),
+        message=f"Queued {days}-day {broker_name.value} tradebook sync...",
+    )
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+
+    background_tasks.add_task(run_historical_sync_job, job.job_id)
+    return _job_to_out(job)
+
+
+@router.get("/sync-jobs", response_model=list[BrokerSyncJobOut])
+async def list_sync_jobs(
+    user: CurrentUser,
+    db: DbSession,
+    limit: int = Query(default=10, ge=1, le=50),
+) -> list[BrokerSyncJobOut]:
+    jobs = (
+        await db.scalars(
+            select(BrokerSyncJob)
+            .where(BrokerSyncJob.user_id == user.user_id)
+            .order_by(BrokerSyncJob.created_at.desc())
+            .limit(limit)
+        )
+    ).all()
+    return [_job_to_out(j) for j in jobs]
+
+
+@router.get("/sync-jobs/{job_id}", response_model=BrokerSyncJobOut)
+async def get_sync_job(
+    job_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+) -> BrokerSyncJobOut:
+    job = await db.scalar(
+        select(BrokerSyncJob).where(
+            BrokerSyncJob.job_id == job_id,
+            BrokerSyncJob.user_id == user.user_id,
+        )
+    )
+    if job is None:
+        raise HTTPException(status_code=404, detail="Sync job not found")
+    return _job_to_out(job)
 
 
 @router.delete(

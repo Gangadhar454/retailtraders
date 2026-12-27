@@ -120,7 +120,11 @@ def _client_for(link: LinkedBroker) -> BrokerClient:
 
 
 async def _recalculate_daily_record(
-    db: AsyncSession, user: User, target: date
+    db: AsyncSession,
+    user: User,
+    target: date,
+    *,
+    historical: bool = False,
 ) -> PnLRecord | None:
     """Recompute the daily PnLRecord from all broker fetches + manual entry.
 
@@ -140,6 +144,19 @@ async def _recalculate_daily_record(
     total_broker_pnl = sum(float(r.net_pnl) for r in broker_rows)
     total_trades = sum(r.trade_count for r in broker_rows)
     broker_names = [r.broker_name.value for r in broker_rows if r.net_pnl != 0]
+
+    merged_details: list[dict[str, object]] = []
+    multi_broker = len(broker_rows) > 1
+    for r in broker_rows:
+        if r.trade_details:
+            for item in r.trade_details:
+                if isinstance(item, dict):
+                    entry = dict(item)
+                    if multi_broker and "broker" not in entry:
+                        entry["broker"] = r.broker_name.value
+                    merged_details.append(entry)
+    merged_details.sort(key=lambda d: abs(float(d.get("pnl") or 0.0)), reverse=True)
+    merged_details = merged_details[:25]
 
     record = await db.scalar(
         select(PnLRecord).where(
@@ -184,6 +201,12 @@ async def _recalculate_daily_record(
     else:
         win_rate = None
 
+    default_created_at = (
+        datetime(target.year, target.month, target.day, 10, 0, tzinfo=timezone.utc)
+        if historical
+        else datetime.now(timezone.utc)
+    )
+
     if record is None:
         record = PnLRecord(
             user_id=user.user_id,
@@ -193,10 +216,12 @@ async def _recalculate_daily_record(
             broker_source=", ".join(broker_names) or None,
             source=source,
             trade_count=trade_count,
+            trade_details=merged_details or None,
             win_rate=win_rate,
             manual_net_pnl=manual_pnl or None,
             manual_trade_count=manual_trades,
             has_manual_entry=has_manual,
+            created_at=default_created_at,
         )
         db.add(record)
     else:
@@ -210,11 +235,13 @@ async def _recalculate_daily_record(
         record.broker_source = ", ".join(broker_names) or None
         record.source = source
         record.trade_count = trade_count
+        if merged_details:
+            record.trade_details = merged_details
         record.win_rate = win_rate
         record.manual_net_pnl = manual_pnl or None
         record.manual_trade_count = manual_trades if has_manual else 0
         record.has_manual_entry = has_manual
-        if changed:
+        if changed and not historical:
             record.created_at = datetime.now(timezone.utc)
 
     await db.flush()

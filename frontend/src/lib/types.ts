@@ -233,6 +233,23 @@ export interface PerformancePoint {
   cumulative: number;
 }
 
+export interface BrokerSyncJob {
+  job_id: string;
+  broker_name: string;
+  status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | string;
+  from_date: string;
+  to_date: string;
+  total_chunks: number;
+  completed_chunks: number;
+  trades_fetched: number;
+  days_synced: number;
+  message: string | null;
+  error_detail: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
 export interface UserProfile {
   user: PublicUser;
   stats: ProfileStats;

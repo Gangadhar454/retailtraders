@@ -194,6 +194,25 @@ class BrokerCallbackRequest(BaseModel):
     state: str
 
 
+class BrokerSyncJobOut(BaseModel):
+    job_id: uuid.UUID
+    broker_name: str
+    status: str
+    from_date: date_type
+    to_date: date_type
+    total_chunks: int
+    completed_chunks: int
+    trades_fetched: int
+    days_synced: int
+    message: str | None = None
+    error_detail: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 # --------------------------------------------------------------------------
 # P&L
 # --------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import type {
   BrokerOption,
+  BrokerSyncJob,
   CommunityDetail,
   CommunityGroup,
   CommunityItem,
@@ -601,6 +602,18 @@ export const userApi = {
 
   unlinkBroker: (linkId: string) =>
     apiFetch<void>(`/api/v1/brokers/${linkId}`, { method: "DELETE", auth: true }),
+
+  startHistoricalSync: (broker: string, days = 365): Promise<BrokerSyncJob> =>
+    apiFetch<BrokerSyncJob>(
+      `/api/v1/brokers/${encodeURIComponent(broker.toLowerCase())}/sync-history?days=${days}`,
+      { method: "POST", auth: true },
+    ),
+
+  listSyncJobs: (): Promise<BrokerSyncJob[]> =>
+    apiFetch<BrokerSyncJob[]>("/api/v1/brokers/sync-jobs", { auth: true }),
+
+  getSyncJob: (jobId: string): Promise<BrokerSyncJob> =>
+    apiFetch<BrokerSyncJob>(`/api/v1/brokers/sync-jobs/${jobId}`, { auth: true }),
 
   verifyUpi: (upiId: string): Promise<UpiVerifyResponse> =>
     apiFetch<UpiVerifyResponse>("/api/v1/upi/verify", {

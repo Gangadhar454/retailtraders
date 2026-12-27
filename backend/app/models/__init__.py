@@ -228,6 +228,7 @@ class BrokerPnLDaily(Base):
     )
     net_pnl: Mapped[float] = mapped_column(Double, default=0.0)
     trade_count: Mapped[int] = mapped_column(Integer, default=0)
+    trade_details: Mapped[list[dict[str, object]] | None] = mapped_column(JSON, nullable=True)
     win_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
@@ -238,6 +239,84 @@ class BrokerPnLDaily(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "date", "broker_name", name="uq_broker_pnl_daily"),
     )
+
+
+class BrokerTradeLeg(Base):
+    """Immutable, deduplicated raw trade leg (or pre-matched closed leg) fetched
+    from a broker's historical tradebook / P&L API."""
+
+    __tablename__ = "broker_trade_legs"
+
+    leg_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    broker_name: Mapped[str] = mapped_column(
+        Enum(BrokerName, name="broker_name_enum"), nullable=False
+    )
+    broker_account_id: Mapped[str] = mapped_column(String(64), default="")
+    dedup_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    exchange_trade_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    security_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(64), nullable=False)
+    exchange_segment: Mapped[str] = mapped_column(String(32), default="NSE_EQ")
+    product_type: Mapped[str] = mapped_column(String(32), default="CNC")
+    side: Mapped[str] = mapped_column(String(8), nullable=False)  # BUY | SELL | CLOSED
+    quantity: Mapped[int] = mapped_column(Integer, default=0)
+    price: Mapped[float] = mapped_column(Double, default=0.0)
+    sell_price: Mapped[float | None] = mapped_column(Double, nullable=True)
+
+    traded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    entry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    realized_pnl: Mapped[float | None] = mapped_column(Double, nullable=True)
+    raw_payload: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "broker_name",
+            "broker_account_id",
+            "dedup_key",
+            name="uq_broker_trade_leg_dedup",
+        ),
+        Index("ix_trade_legs_user_broker_date", "user_id", "broker_name", "trade_date"),
+    )
+
+
+class BrokerSyncJob(Base):
+    """Tracks async 1-year historical tradebook sync jobs so API requests
+    return immediately (202 Accepted) and never hit HTTP timeouts."""
+
+    __tablename__ = "broker_sync_jobs"
+
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), index=True
+    )
+    broker_name: Mapped[str] = mapped_column(
+        Enum(BrokerName, name="broker_name_enum"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(24), default="QUEUED", index=True)
+    from_date: Mapped[date] = mapped_column(Date, nullable=False)
+    to_date: Mapped[date] = mapped_column(Date, nullable=False)
+    total_chunks: Mapped[int] = mapped_column(Integer, default=12)
+    completed_chunks: Mapped[int] = mapped_column(Integer, default=0)
+    trades_fetched: Mapped[int] = mapped_column(Integer, default=0)
+    days_synced: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class OAuthState(Base):
