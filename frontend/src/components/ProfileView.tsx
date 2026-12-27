@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 
 import { AnimatedNumber } from "@/components/AnimatedNumber";
@@ -105,6 +105,61 @@ export function ProfileView({
   const [tradeBookTotal, setTradeBookTotal] = useState(0);
   const [tradeBookError, setTradeBookError] = useState<string | null>(null);
   const [showAnimatedMap, setShowAnimatedMap] = useState(false);
+  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+
+  const toggleMapFullscreen = useCallback(async () => {
+    if (!isMapFullscreen) {
+      setIsMapFullscreen(true);
+      try {
+        if (mapContainerRef.current?.requestFullscreen) {
+          await mapContainerRef.current.requestFullscreen();
+        }
+      } catch {
+        // Fallback to CSS fullscreen
+      }
+    } else {
+      setIsMapFullscreen(false);
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // Fallback
+      }
+    }
+  }, [isMapFullscreen]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement && isMapFullscreen) {
+        setIsMapFullscreen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isMapFullscreen) {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+        setIsMapFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMapFullscreen]);
+
+  useEffect(() => {
+    if (!isMapFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isMapFullscreen]);
 
   const loadTradeBook = useCallback(
     async (offset = 0) => {
@@ -674,7 +729,14 @@ export function ProfileView({
 
       {/* 3D + QR --------------------------------------------------------- */}
       <section className="mt-4 grid gap-4 lg:grid-cols-3">
-        <div className="card p-5 lg:col-span-2">
+        <div
+          ref={mapContainerRef}
+          className={
+            isMapFullscreen
+              ? "fixed inset-0 z-50 flex h-screen w-screen flex-col bg-surface p-4 sm:p-6"
+              : "card p-5 lg:col-span-2"
+          }
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[15px] font-semibold text-foreground">
               Performance map
@@ -704,7 +766,7 @@ export function ProfileView({
                   🏃 Animated Walk
                 </button>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-muted">
+              <div className="hidden items-center gap-3 text-[11px] text-muted sm:flex">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-profit" /> equity
                 </span>
@@ -718,11 +780,48 @@ export function ProfileView({
             </div>
           </div>
 
-          <div className="mt-2 h-[340px] sm:h-[420px]">
+          <div className={isMapFullscreen ? "mt-3 flex-1 min-h-0" : "mt-2 h-[340px] sm:h-[420px]"}>
             {showAnimatedMap ? (
-              <AnimatedEquityWalker timeline={timeline} className="h-full w-full" />
+              <AnimatedEquityWalker
+                timeline={timeline}
+                className="h-full w-full"
+                isFullscreen={isMapFullscreen}
+                onToggleFullscreen={toggleMapFullscreen}
+              />
             ) : (
-              <PerformanceOrb timeline={timeline} stats={stats} className="h-full w-full" />
+              <PerformanceOrb
+                timeline={timeline}
+                stats={stats}
+                className="h-full w-full"
+                externalFullscreen={isMapFullscreen}
+                onToggleExternalFullscreen={toggleMapFullscreen}
+                viewModeToggle={
+                  <div className="inline-flex rounded-lg border border-line bg-surface-alt p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setShowAnimatedMap(false)}
+                      className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                        !showAnimatedMap
+                          ? "bg-surface text-foreground shadow-2xs"
+                          : "text-muted hover:text-foreground"
+                      }`}
+                    >
+                      3D Map
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAnimatedMap(true)}
+                      className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                        showAnimatedMap
+                          ? "bg-brand text-white shadow-2xs"
+                          : "text-muted hover:text-foreground"
+                      }`}
+                    >
+                      🏃 Animated Walk
+                    </button>
+                  </div>
+                }
+              />
             )}
           </div>
 

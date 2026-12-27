@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Float, Line, OrbitControls, Html } from "@react-three/drei";
@@ -267,15 +268,22 @@ interface PerformanceOrbProps {
   timeline: PerformancePoint[];
   stats: ProfileStats;
   className?: string;
+  externalFullscreen?: boolean;
+  onToggleExternalFullscreen?: () => void;
+  viewModeToggle?: ReactNode;
 }
 
 export default function PerformanceOrb({
   timeline,
   stats,
   className = "",
+  externalFullscreen,
+  onToggleExternalFullscreen,
+  viewModeToggle,
 }: PerformanceOrbProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [internalFullscreen, setInternalFullscreen] = useState(false);
+  const isFullscreen = externalFullscreen ?? internalFullscreen;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const hoveredPoint = hoveredIndex !== null ? timeline[hoveredIndex] : null;
@@ -295,9 +303,9 @@ export default function PerformanceOrb({
       ? runningPeaks[hoveredIndex] - hoveredPoint.cumulative
       : 0;
 
-  const toggleFullscreen = useCallback(async () => {
-    if (!isFullscreen) {
-      setIsFullscreen(true);
+  const toggleInternalFullscreen = useCallback(async () => {
+    if (!internalFullscreen) {
+      setInternalFullscreen(true);
       try {
         if (containerRef.current?.requestFullscreen) {
           await containerRef.current.requestFullscreen();
@@ -306,7 +314,7 @@ export default function PerformanceOrb({
         // Fallback to CSS fullscreen
       }
     } else {
-      setIsFullscreen(false);
+      setInternalFullscreen(false);
       try {
         if (document.fullscreenElement) {
           await document.exitFullscreen();
@@ -315,21 +323,24 @@ export default function PerformanceOrb({
         // Fallback
       }
     }
-  }, [isFullscreen]);
+  }, [internalFullscreen]);
+
+  const toggleFullscreen = onToggleExternalFullscreen ?? toggleInternalFullscreen;
 
   useEffect(() => {
+    if (externalFullscreen !== undefined) return;
     const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && isFullscreen) {
-        setIsFullscreen(false);
+      if (!document.fullscreenElement && internalFullscreen) {
+        setInternalFullscreen(false);
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isFullscreen) {
+      if (e.key === "Escape" && internalFullscreen) {
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
         }
-        setIsFullscreen(false);
+        setInternalFullscreen(false);
       }
     };
 
@@ -339,17 +350,18 @@ export default function PerformanceOrb({
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isFullscreen]);
+  }, [externalFullscreen, internalFullscreen]);
 
   useEffect(() => {
-    if (isFullscreen) {
+    if (externalFullscreen !== undefined) return;
+    if (internalFullscreen) {
       const originalOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
       return () => {
         document.body.style.overflow = originalOverflow;
       };
     }
-  }, [isFullscreen]);
+  }, [externalFullscreen, internalFullscreen]);
 
   return (
     <div
@@ -415,8 +427,9 @@ export default function PerformanceOrb({
             </div>
           </div>
 
-          {/* Exit Fullscreen Button */}
+          {/* Mode Toggle & Exit Fullscreen Button */}
           <div className="flex items-center gap-2">
+            {viewModeToggle}
             <button
               type="button"
               onClick={toggleFullscreen}

@@ -8,6 +8,8 @@ import type { PerformancePoint } from "@/lib/types";
 interface AnimatedEquityWalkerProps {
   timeline: PerformancePoint[];
   className?: string;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 const SPEEDS = [1, 2, 4, 8, 10] as const;
@@ -147,7 +149,12 @@ function StickFigureTrader({
   );
 }
 
-export function AnimatedEquityWalker({ timeline, className = "" }: AnimatedEquityWalkerProps) {
+export function AnimatedEquityWalker({
+  timeline,
+  className = "",
+  isFullscreen = false,
+  onToggleFullscreen,
+}: AnimatedEquityWalkerProps) {
   const ordered = useMemo(
     () => [...timeline].sort((a, b) => a.date.localeCompare(b.date)),
     [timeline],
@@ -274,9 +281,52 @@ export function AnimatedEquityWalker({ timeline, className = "" }: AnimatedEquit
     <div
       className={`relative flex flex-col justify-between overflow-hidden rounded-xl border border-line bg-surface ${className}`}
     >
+      {onToggleFullscreen && (
+        <button
+          type="button"
+          onClick={onToggleFullscreen}
+          title={isFullscreen ? "Exit full screen view" : "Full screen view"}
+          aria-label={isFullscreen ? "Exit full screen" : "Expand graph to full screen"}
+          className="absolute right-3 top-3 z-10 flex h-[28px] items-center gap-1.5 rounded border border-line bg-surface/85 px-2.5 text-[11px] font-medium text-foreground shadow-xs backdrop-blur-md transition-colors hover:border-brand/40 hover:bg-surface active:scale-95 cursor-pointer"
+        >
+          {isFullscreen ? (
+            <>
+              <svg
+                className="h-3.5 w-3.5 text-muted"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
+              </svg>
+              <span className="hidden sm:inline">Exit</span>
+            </>
+          ) : (
+            <>
+              <svg
+                className="h-3.5 w-3.5 text-muted"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+              </svg>
+              <span className="hidden sm:inline">Full screen</span>
+            </>
+          )}
+        </button>
+      )}
       <svg
         viewBox={`0 0 ${VB_W} ${VB_H}`}
-        className="h-full w-full select-none"
+        className="min-h-0 w-full flex-1 select-none"
         preserveAspectRatio="xMidYMid meet"
       >
         {/* Subtle horizontal zero baseline & range labels */}
