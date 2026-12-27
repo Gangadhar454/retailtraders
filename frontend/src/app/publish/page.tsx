@@ -180,11 +180,15 @@ function PublishView() {
         const updated = await userApi.getSyncJob(syncJob.job_id);
         setSyncJob(updated);
         if (updated.status === "COMPLETED") {
-          setSuccess(updated.message || "1-year tradebook synced successfully.");
+          setSuccess(updated.message || "1-year verified P&L imported successfully.");
           void refresh();
           refreshHistory();
         } else if (updated.status === "FAILED") {
-          setError(updated.error_detail || updated.message || "1-year sync failed.");
+          const failMsg = updated.error_detail || updated.message || "1-year import failed.";
+          if (/session has expired|reconnect/i.test(failMsg)) {
+            setSessionExpired(true);
+          }
+          setError(failMsg);
         }
       } catch {
         // ignore transient poll error
@@ -201,9 +205,14 @@ function PublishView() {
       const job = await userApi.startHistoricalSync(selectedBroker, 365);
       setSyncJob(job);
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : "Could not start 1-year tradebook sync.",
-      );
+      const apiErr = err instanceof ApiError ? err : null;
+      const msg = apiErr?.message ?? "Could not start 1-year verified P&L import.";
+      if (apiErr?.status === 401 || /session has expired|reconnect/i.test(msg)) {
+        setSessionExpired(true);
+        setError(`Your ${brokerLabel} session has expired. Click Reconnect ${brokerLabel} to sign in again.`);
+      } else {
+        setError(msg);
+      }
     } finally {
       setHistorySyncBusy(false);
     }
@@ -778,11 +787,17 @@ function PublishView() {
                             className="btn-base btn-secondary"
                           >
                             {syncJob?.status === "QUEUED" || syncJob?.status === "RUNNING"
-                              ? `Syncing 1Y (${syncJob.completed_chunks}/${syncJob.total_chunks})…`
-                              : "Sync 1-Year Tradebook"}
+                              ? `Importing 1Y (${syncJob.completed_chunks}/${syncJob.total_chunks})…`
+                              : "Import 1-Year Verified P&L"}
                           </button>
                         )}
                       </div>
+                    )}
+
+                    {(selectedBroker === "upstox" || selectedBroker === "dhan") && (
+                      <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">
+                        <strong>Import 1-Year Verified P&amp;L:</strong> Fetches up to 1 year of closed trades directly from {brokerLabel} (multi-day trades are booked on their exit date), updates your 3D Performance Map, Animated Walk, and Trade Book without posting to today&apos;s live feed, and automatically skips duplicates if run again.
+                      </p>
                     )}
 
                     {selectedBroker === "angel_one" && (
@@ -795,7 +810,7 @@ function PublishView() {
                       <div className="mt-3 rounded-lg border border-line bg-surface-alt p-3">
                         <div className="flex items-center justify-between gap-2 text-[12px]">
                           <span className="font-semibold text-foreground">
-                            {syncJob.broker_name} 1-Year Tradebook Sync
+                            {syncJob.broker_name} 1-Year Verified P&amp;L Import
                           </span>
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${

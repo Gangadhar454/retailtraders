@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetPnL (RetailTraders.in) — System &amp; Architecture Specification</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-alt: #18202e;
+      --border: #1e293b;
+      --text: #f1f5f9;
+      --text-soft: #94a3b8;
+      --muted: #64748b;
+      --brand: #3b82f6;
+      --profit: #10b981;
+      --loss: #f43f5e;
+      --amber: #f59e0b;
+      --code-bg: #090d14;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 14.5px;
+      line-height: 1.68;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 270px minmax(0, 1fr);
+      max-width: 1380px;
+      margin: 0 auto;
+    }
+    aside {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      padding: 24px 18px;
+    }
+    aside .logo {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    aside .sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+    aside nav a {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 6px;
+      color: var(--text-soft);
+      text-decoration: none;
+      font-size: 12.5px;
+      margin-bottom: 2px;
+      transition: background 0.15s, color 0.15s;
+    }
+    aside nav a:hover {
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+    aside nav .group-label {
+      margin: 16px 10px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    main {
+      padding: 36px 48px 96px;
+      max-width: 1020px;
+    }
+    h1 {
+      font-size: 30px;
+      line-height: 1.2;
+      letter-spacing: -0.03em;
+      margin: 0 0 10px;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 44px 0 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      letter-spacing: -0.015em;
+    }
+    h3 {
+      font-size: 16px;
+      margin: 24px 0 8px;
+      color: #e2e8f0;
+    }
+    p { margin: 0 0 12px; color: var(--text-soft); }
+    ul, ol { margin: 0 0 14px; padding-left: 20px; color: var(--text-soft); }
+    li { margin-bottom: 6px; }
+    strong { color: var(--text); }
+    code {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #93c5fd;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      margin: 12px 0 18px;
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 14px 0 26px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+    }
+    .pill.green { border-color: rgba(16,185,129,0.35); color: var(--profit); background: rgba(16,185,129,0.08); }
+    .pill.blue { border-color: rgba(59,130,246,0.35); color: #60a5fa; background: rgba(59,130,246,0.08); }
+    .pill.amber { border-color: rgba(245,158,11,0.35); color: var(--amber); background: rgba(245,158,11,0.08); }
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+      margin: 16px 0 22px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card .k {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .card .v {
+      font-size: 15px;
+      font-weight: 700;
+      margin-top: 4px;
+      color: var(--text);
+    }
+    .card p { font-size: 12.5px; margin: 6px 0 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 20px;
+      font-size: 13px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-alt);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-soft);
+    }
+    tr:last-child td { border-bottom: none; }
+    .callout {
+      border-left: 3px solid var(--brand);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      border-radius: 0 8px 8px 0;
+      padding: 12px 16px;
+      margin: 14px 0 18px;
+    }
+    .callout.green { border-left-color: var(--profit); }
+    .callout.amber { border-left-color: var(--amber); }
+    .callout.red { border-left-color: var(--loss); }
+    .callout-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+    .diagram {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      margin: 16px 0 22px;
+      overflow-x: auto;
+    }
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      main { padding: 24px 18px 64px; }
+    }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="logo">NetPnL · RetailTraders.in</div>
+    <div class="sub">System &amp; Architecture Specification</div>
+    <nav>
+      <div class="group-label">Overview</div>
+      <a href="#overview">1. Executive Overview</a>
+      <a href="#tech-stack">2. Complete Tech Stack</a>
+      <a href="#infra">3. Infrastructure &amp; Topology</a>
+
+      <div class="group-label">Data &amp; Security</div>
+      <a href="#db-schema">4. Database Design &amp; Migrations</a>
+      <a href="#security">5. Security, Auth &amp; Anti-Fraud</a>
+      <a href="#rate-limiting">6. Rate Limiting &amp; Edge</a>
+
+      <div class="group-label">Core Engines</div>
+      <a href="#broker-oauth">7. Multi-Broker OAuth Pipelines</a>
+      <a href="#historical-sync">8. 1-Year Tradebook &amp; FIFO Engine</a>
+      <a href="#realtime">9. Real-Time Chat &amp; Push</a>
+      <a href="#calendar-sim">10. NSE Calendar &amp; Simulation</a>
+
+      <div class="group-label">Frontend &amp; Delivery</div>
+      <a href="#frontend">11. Frontend, 3D &amp; Animated Views</a>
+      <a href="#seo">12. SEO &amp; Programmatic Reports</a>
+      <a href="#api-surface">13. API Route Map</a>
+      <a href="#tradeoffs">14. Key Design Trade-Offs</a>
+    </nav>
+  </aside>
+
+  <main>
+    <section id="overview">
+      <h1>NetPnL (<span style="color:#60a5fa">retailtraders.in</span>) — System &amp; Architecture Specification</h1>
+      <p>
+        NetPnL is a production, broker-verified P&amp;L transparency and real-time trading community platform built for Indian retail traders.
+        Its core invariant is <strong>zero manual P&amp;L fabrication</strong>: every verified session, leaderboard rank, equity curve, and group track record
+        is ingested directly from read-only broker APIs (Upstox, DhanHQ v2, Angel One SmartAPI, and Zerodha-ready abstractions), cryptographically deduplicated,
+        and reconciled at daily and trade-leg granularity.
+      </p>
+      <div class="hero-meta">
+        <span class="pill green">100% Broker-Verified P&amp;L</span>
+        <span class="pill blue">FastAPI 0.115 + SQLAlchemy 2.0 Async</span>
+        <span class="pill blue">Next.js 16.5 + React 19 + Three.js</span>
+        <span class="pill amber">MySQL 8.0 + Redis 7 + AWS EC2</span>
+      </div>
+
+      <div class="card-grid">
+        <div class="card">
+          <div class="k">Backend Runtime</div>
+          <div class="v">Python 3.12 · FastAPI 0.115.6</div>
+          <p>Fully asynchronous I/O via Uvicorn, SQLAlchemy 2.0 AsyncSession, and httpx.</p>
+        </div>
+        <div class="card">
+          <div class="k">Frontend &amp; Mobile</div>
+          <div class="v">Next.js 16.5.1 · React 19.3</div>
+          <p>App Router (standalone output), Tailwind CSS v4, R3F 3D, Capacitor Android.</p>
+        </div>
+        <div class="card">
+          <div class="k">Primary Stores</div>
+          <div class="v">MySQL 8.0 + Redis 7</div>
+          <p>Alembic migrations (0001–0024), Fernet-encrypted tokens, Redis Pub/Sub &amp; locks.</p>
+        </div>
+        <div class="card">
+          <div class="k">Deployment</div>
+          <div class="v">AWS EC2 · Docker · Nginx</div>
+          <p>Local Next.js build + container swap, Certbot TLS, Cloudflare DNS/CDN/WAF.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="tech-stack">
+      <h2>2. Complete Tech Stack</h2>
+
+      <h3>Backend (<code>backend/requirements.txt</code>)</h3>
+      <table>
+        <thead>
+          <tr><th>Layer</th><th>Package &amp; Version</th><th>Purpose in NetPnL</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Web &amp; ASGI</td><td><code>fastapi==0.115.6</code>, <code>uvicorn[standard]==0.34.0</code></td><td>REST API, WebSocket endpoints, lifespan background loops, BackgroundTasks.</td></tr>
+          <tr><td>ORM &amp; Migrations</td><td><code>sqlalchemy[asyncio]==2.0.36</code>, <code>alembic==1.14.0</code></td><td>Async ORM models, composite unique constraints, 24 schema migrations.</td></tr>
+          <tr><td>DB Drivers</td><td><code>asyncmy==0.2.10</code>, <code>pymysql==1.1.1</code>, <code>aiosqlite==0.20.0</code>, <code>asyncpg==0.30.0</code></td><td>MySQL 8.0 in production, SQLite in local dev/tests, PostgreSQL dialect compatibility.</td></tr>
+          <tr><td>Auth &amp; Crypto</td><td><code>cryptography==44.0.0</code>, <code>pyjwt==2.10.1</code>, <code>bcrypt==4.2.1</code></td><td>Fernet AES-128-CBC + HMAC-SHA256 at-rest broker token encryption, HS256 JWTs, SHA-256 pre-hashed bcrypt passwords.</td></tr>
+          <tr><td>Broker HTTP</td><td><code>httpx==0.28.1</code></td><td>Async connection-pooled REST calls to Upstox, DhanHQ v2, Angel One, Google OAuth.</td></tr>
+          <tr><td>Cache &amp; Pub/Sub</td><td><code>redis==5.2.1</code></td><td>Real-time WebSocket chat fan-out, online presence TTLs, sliding-window rate limits, distributed sync locks.</td></tr>
+          <tr><td>Media &amp; Push</td><td><code>boto3==1.35.90</code>, <code>firebase-admin==6.6.0</code></td><td>S3 presigned URLs for chat/profile media, Firebase Cloud Messaging (FCM) Android/web push notifications.</td></tr>
+          <tr><td>Validation</td><td><code>pydantic==2.10.4</code>, <code>pydantic-settings==2.7.0</code></td><td>Strict request/response schemas and typed environment configuration.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Frontend (<code>frontend/package.json</code>)</h3>
+      <table>
+        <thead>
+          <tr><th>Layer</th><th>Package &amp; Version</th><th>Purpose in NetPnL</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Framework</td><td><code>next==16.5.1</code>, <code>react==19.3.0</code>, <code>react-dom==19.3.0</code></td><td>SSR for SEO/OG metadata, standalone Docker output, App Router client/server split.</td></tr>
+          <tr><td>Styling &amp; Motion</td><td><code>tailwindcss@^4</code>, <code>motion@^14.5.0</code></td><td>CSS-variable driven light/dark theme (<code>html.dark</code>), spring animations.</td></tr>
+          <tr><td>3D &amp; Visuals</td><td><code>three@^0.186.1</code>, <code>@react-three/fiber@^9.8.2</code>, <code>@react-three/drei@^10.7.9</code></td><td>Interactive 3D Performance Map (<code>PerformanceOrb</code>) + custom SVG/RAF <code>AnimatedEquityWalker</code>.</td></tr>
+          <tr><td>Utilities</td><td><code>firebase@^13.5.0</code>, <code>qrcode@^1.5.4</code></td><td>Client push token registration and P2P UPI QR generation (zero platform custody).</td></tr>
+          <tr><td>Mobile Shell</td><td>Capacitor Android (<code>mobile/android/</code>)</td><td>Native Android wrapper with hardware back-button routing and FCM push integration.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="infra">
+      <h2>3. Infrastructure &amp; Production Topology</h2>
+      <p>
+        Production runs on an <strong>AWS EC2 (<code>ap-south-1</code> Mumbai)</strong> Ubuntu instance behind <strong>Cloudflare</strong> (DNS, CDN, WAF, SSL).
+        Local Next.js builds avoid exhausting EC2 RAM during <code>next build</code>: the Windows build script (<code>scripts/deploy_aws.ps1</code>) compiles
+        <code>.next</code> locally (~8s), uploads a tarball via SCP, layers it onto <code>netpnl-aws-frontend:latest</code>, and swaps only the target container.
+      </p>
+
+      <div class="diagram">
+        <svg viewBox="0 0 920 260" width="100%" style="max-width:900px;display:block;margin:0 auto;">
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#64748b"/>
+            </marker>
+          </defs>
+          <!-- Client -->
+          <rect x="10" y="95" width="130" height="68" rx="8" fill="#18202e" stroke="#3b82f6"/>
+          <text x="75" y="123" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">Browser / Android</text>
+          <text x="75" y="142" fill="#94a3b8" font-size="10.5" text-anchor="middle">HTTPS / WSS</text>
+
+          <!-- Cloudflare -->
+          <rect x="180" y="95" width="135" height="68" rx="8" fill="#18202e" stroke="#f59e0b"/>
+          <text x="247" y="123" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">Cloudflare Edge</text>
+          <text x="247" y="142" fill="#94a3b8" font-size="10.5" text-anchor="middle">WAF · CDN · DNS</text>
+
+          <!-- Nginx -->
+          <rect x="355" y="95" width="130" height="68" rx="8" fill="#18202e" stroke="#10b981"/>
+          <text x="420" y="123" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">Nginx Proxy</text>
+          <text x="420" y="142" fill="#94a3b8" font-size="10.5" text-anchor="middle">TLS · /api &amp; /ws</text>
+
+          <!-- Frontend -->
+          <rect x="530" y="25" width="165" height="64" rx="8" fill="#121722" stroke="#3b82f6"/>
+          <text x="612" y="52" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">Next.js 16 (:3000)</text>
+          <text x="612" y="70" fill="#94a3b8" font-size="10.5" text-anchor="middle">SSR · Standalone</text>
+
+          <!-- FastAPI -->
+          <rect x="530" y="165" width="165" height="72" rx="8" fill="#121722" stroke="#10b981"/>
+          <text x="612" y="193" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">FastAPI (:8000)</text>
+          <text x="612" y="211" fill="#94a3b8" font-size="10.5" text-anchor="middle">REST · WS · Sync Jobs</text>
+
+          <!-- MySQL & Redis -->
+          <rect x="745" y="100" width="160" height="60" rx="8" fill="#121722" stroke="#64748b"/>
+          <text x="825" y="126" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">MySQL 8.0 (:3306)</text>
+          <text x="825" y="144" fill="#94a3b8" font-size="10.5" text-anchor="middle">256M Pool · InnoDB</text>
+
+          <rect x="745" y="180" width="160" height="60" rx="8" fill="#121722" stroke="#f43f5e"/>
+          <text x="825" y="206" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">Redis 7 (:6379)</text>
+          <text x="825" y="224" fill="#94a3b8" font-size="10.5" text-anchor="middle">Pub/Sub · Locks · TTL</text>
+
+          <!-- Broker APIs -->
+          <rect x="745" y="20" width="160" height="60" rx="8" fill="#18202e" stroke="#3b82f6"/>
+          <text x="825" y="46" fill="#f1f5f9" font-size="12" font-weight="700" text-anchor="middle">Broker REST APIs</text>
+          <text x="825" y="64" fill="#94a3b8" font-size="10.5" text-anchor="middle">Upstox · Dhan · Angel</text>
+
+          <!-- Arrows -->
+          <line x1="140" y1="129" x2="176" y2="129" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+          <line x1="315" y1="129" x2="351" y2="129" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+          <line x1="485" y1="115" x2="526" y2="62" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+          <line x1="485" y1="142" x2="526" y2="195" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+          <line x1="695" y1="185" x2="741" y2="135" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+          <line x1="695" y1="205" x2="741" y2="210" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+          <line x1="650" y1="165" x2="741" y2="55" stroke="#3b82f6" stroke-dasharray="4 3" stroke-width="1.5" marker-end="url(#arr)"/>
+        </svg>
+      </div>
+
+      <h3>Docker Compose Services (<code>infra/aws/docker-compose.prod.yml</code>)</h3>
+      <ul>
+        <li><code>mysql</code> (<code>mysql:8.0</code>): Bound to <code>127.0.0.1:3306</code>, <code>--innodb-buffer-pool-size=256M</code>, <code>utf8mb4_unicode_ci</code>, persistent volume <code>mysql_data</code>.</li>
+        <li><code>redis</code> (<code>redis:7-alpine</code>): AOF persistence (<code>--appendonly yes</code>), <code>--maxmemory 128mb --maxmemory-policy allkeys-lru</code>.</li>
+        <li><code>migrate</code>: One-shot container running <code>alembic upgrade head</code> before <code>api</code> starts.</li>
+        <li><code>api</code>: FastAPI Uvicorn server on <code>127.0.0.1:8000</code> with <code>REDIS_URL=redis://redis:6379/0</code> and <code>/app/firebase-service-account.json</code> for FCM.</li>
+        <li><code>frontend</code>: Next.js standalone server on <code>127.0.0.1:3000</code> built with <code>NEXT_PUBLIC_API_URL=https://retailtraders.in</code>.</li>
+      </ul>
+    </section>
+
+    <section id="db-schema">
+      <h2>4. Database Design &amp; Migrations (<code>0001</code> – <code>0024</code>)</h2>
+      <p>
+        Defined in <code>backend/app/models/__init__.py</code> using SQLAlchemy 2.0 typed <code>Mapped</code> columns.
+        Every table uses UUID primary keys (<code>Uuid(as_uuid=True)</code>) to prevent enumeration attacks and support distributed ID generation.
+      </p>
+
+      <h3>Core Identity &amp; Broker Tables</h3>
+      <table>
+        <thead>
+          <tr><th>Table</th><th>Key Columns</th><th>Constraints &amp; Indexes</th><th>Design Rationale</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>users</code></td>
+            <td><code>user_id</code> (PK), <code>email</code>, <code>username</code>, <code>password_hash</code>, <code>google_id</code>, <code>verified_upi_id</code>, <code>is_active</code>, <code>is_simulated</code></td>
+            <td>Unique: <code>email</code>, <code>username</code>, <code>google_id</code>. Indexes on <code>display_name</code>, <code>created_at</code>, <code>is_simulated</code>.</td>
+            <td>Supports email/password, Google OAuth, and P2P UPI tipping metadata without storing payment credentials.</td>
+          </tr>
+          <tr>
+            <td><code>linked_brokers</code></td>
+            <td><code>link_id</code> (PK), <code>user_id</code> (FK), <code>broker_name</code> (Enum), <code>broker_user_id</code>, <code>auth_token</code> (<code>EncryptedText</code>), <code>refresh_token</code> (<code>EncryptedText</code>), <code>token_expires_at</code></td>
+            <td>Unique: <code>(user_id, broker_name)</code> and <code>(broker_name, broker_user_id)</code> (<code>0022</code>).</td>
+            <td>Prevents linking the same broker client ID across multiple NetPnL accounts (multi-account leaderboard abuse protection).</td>
+          </tr>
+          <tr>
+            <td><code>oauth_states</code></td>
+            <td><code>state</code> (PK), <code>user_id</code> (FK), <code>redirect_to</code>, <code>expires_at</code></td>
+            <td>Short-lived CSRF nonces (15-min TTL).</td>
+            <td>Stores origin-aware callback URLs so OAuth works seamlessly across local/staging/prod origins.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>P&amp;L, Tradebook &amp; Multi-Broker Aggregation Tables</h3>
+      <table>
+        <thead>
+          <tr><th>Table</th><th>Key Columns</th><th>Constraints &amp; Indexes</th><th>Design Rationale</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>broker_trade_legs</code><br/><em>(Migration 0024)</em></td>
+            <td><code>leg_id</code> (PK), <code>user_id</code> (FK), <code>broker_name</code>, <code>broker_account_id</code>, <code>dedup_key</code>, <code>exchange_trade_id</code>, <code>security_id</code>, <code>symbol</code>, <code>exchange_segment</code>, <code>product_type</code>, <code>side</code> (<code>BUY|SELL|CLOSED</code>), <code>quantity</code>, <code>price</code>, <code>sell_price</code>, <code>traded_at</code>, <code>trade_date</code>, <code>entry_date</code>, <code>realized_pnl</code></td>
+            <td>Unique: <code>(user_id, broker_name, broker_account_id, dedup_key)</code>.<br/>Composite index: <code>(user_id, broker_name, trade_date)</code>.</td>
+            <td>Immutable raw ledger. Idempotent upserts guarantee zero duplicates even if 1-year history is re-fetched repeatedly.</td>
+          </tr>
+          <tr>
+            <td><code>broker_pnl_daily</code></td>
+            <td><code>id</code> (PK), <code>user_id</code> (FK), <code>date</code>, <code>broker_name</code>, <code>net_pnl</code>, <code>trade_count</code>, <code>trade_details</code> (JSON), <code>win_rate</code></td>
+            <td>Unique: <code>(user_id, date, broker_name)</code>.</td>
+            <td>Isolates each broker's daily snapshot so Upstox + Dhan on the same day never overwrite each other.</td>
+          </tr>
+          <tr>
+            <td><code>pnl_records</code></td>
+            <td><code>record_id</code> (PK), <code>user_id</code> (FK), <code>date</code>, <code>net_pnl</code>, <code>is_verified</code>, <code>broker_source</code>, <code>source</code>, <code>trade_count</code>, <code>trade_details</code> (JSON), <code>win_rate</code>, <code>is_simulated</code></td>
+            <td>Unique: <code>(user_id, date)</code>.<br/>Index: <code>(date, is_verified)</code>.</td>
+            <td>Canonical daily record recomputed as <code>SUM(broker_pnl_daily.net_pnl)</code> + merged top-25 <code>trade_details</code>. Zero-P&amp;L days are pruned.</td>
+          </tr>
+          <tr>
+            <td><code>broker_sync_jobs</code><br/><em>(Migration 0024)</em></td>
+            <td><code>job_id</code> (PK), <code>user_id</code> (FK), <code>broker_name</code>, <code>status</code>, <code>from_date</code>, <code>to_date</code>, <code>total_chunks</code>, <code>completed_chunks</code>, <code>trades_fetched</code>, <code>days_synced</code>, <code>message</code>, <code>error_detail</code></td>
+            <td>Indexes on <code>user_id</code>, <code>status</code>.</td>
+            <td>Decouples long-running 1-year broker API pagination from HTTP request timeouts.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Social, Messaging &amp; Notification Tables</h3>
+      <ul>
+        <li><code>conversations</code>, <code>conversation_members</code>, <code>direct_messages</code>: Supports 1-to-1 DMs and group chats with <code>message_type</code> (<code>text</code>, <code>image</code>, <code>video</code>, <code>pnl_card</code>), read receipts (<code>last_read_at</code>), and hide/delete flags.</li>
+        <li><code>communities</code> &amp; <code>community_members</code>: Regional/strategy trader rooms displaying live cumulative verified group P&amp;L and inline verified P&amp;L cards.</li>
+        <li><code>post_reactions</code>, <code>post_comments</code>, <code>leaderboard_reactions</code>, <code>user_follows</code>: Social engagement with composite unique constraints preventing duplicate reactions/follows.</li>
+        <li><code>notifications</code> &amp; <code>device_tokens</code>: In-app notifications and FCM push device tokens.</li>
+      </ul>
+    </section>
+
+    <section id="security">
+      <h2>5. Security, Auth &amp; Anti-Fraud Controls</h2>
+      <div class="callout green">
+        <div class="callout-title">Cryptographic At-Rest Broker Token Protection (<code>EncryptedText</code>)</div>
+        Every broker <code>auth_token</code> and <code>refresh_token</code> stored in <code>linked_brokers</code> passes through a custom SQLAlchemy
+        <code>TypeDecorator</code> (<code>EncryptedText</code>) that encrypts using <strong>Fernet (AES-128-CBC + HMAC-SHA256)</strong> before SQL binding
+        and decrypts transparently on read, with backward compatibility for legacy rows.
+      </div>
+      <ul>
+        <li><strong>Password Hashing (<code>backend/app/core/security.py</code>):</strong> Pre-hashes passwords with <code>SHA-256</code> (base64-encoded) before <code>bcrypt.hashpw(..., gensalt(rounds=12))</code> to avoid bcrypt's silent 72-byte truncation bug.</li>
+        <li><strong>JWT Tokens:</strong> Stateless HS256 access &amp; refresh tokens with explicit <code>type</code> claim validation (<code>"access"</code> vs <code>"refresh"</code>) and unique <code>jti</code> nonces.</li>
+        <li><strong>OTP Verification:</strong> Password reset OTPs are stored as <code>HMAC-SHA256(secret_key, otp)</code> and compared using <code>hmac.compare_digest</code> (constant-time equality).</li>
+        <li><strong>OAuth CSRF &amp; Origin Safety:</strong> <code>OAuthState</code> issues 32-byte URL-safe random nonces (<code>secrets.token_urlsafe(32)</code>) and validates <code>redirect_to</code> against allowlisted local/production origins.</li>
+        <li><strong>Anti-Multi-Account &amp; Anti-Forgery:</strong>
+          <ul>
+            <li>Unique constraint <code>(broker_name, broker_user_id)</code> blocks one broker account from verifying multiple NetPnL profiles.</li>
+            <li>Read-only broker OAuth scopes only — NetPnL never holds funds, never places orders, and rejects manual P&amp;L fabrication.</li>
+            <li>Zero-P&amp;L sessions are automatically pruned (<code>_recalculate_daily_record</code>) so empty days cannot inflate active-day streaks.</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+
+    <section id="rate-limiting">
+      <h2>6. Rate Limiting &amp; Edge Protection</h2>
+      <p>
+        Implemented in <code>backend/app/core/rate_limit.py</code> (<code>RateLimitMiddleware</code>) backed by Redis sliding windows (with in-memory fallback if Redis is unreachable):
+      </p>
+      <ul>
+        <li><strong>Auth &amp; OTP endpoints:</strong> Strict per-IP limits to prevent credential stuffing and OTP brute-forcing.</li>
+        <li><strong>Broker Sync &amp; Write endpoints:</strong> Per-user throttling + distributed Redis lock (<code>SET sync_lock:{user_id}:{broker} NX EX 900</code>) preventing concurrent sync races.</li>
+        <li><strong>Outbound Broker APIs:</strong> Exponential backoff on HTTP <code>429 Retry-After</code> and transport errors inside <code>UpstoxClient</code> and <code>DhanClient</code>.</li>
+      </ul>
+    </section>
+
+    <section id="broker-oauth">
+      <h2>7. Multi-Broker OAuth &amp; Ingestion Pipelines</h2>
+      <p>
+        All broker integrations implement a clean service abstraction under <code>backend/app/services/</code> with unified snapshot outputs
+        (<code>realized_pnl</code>, <code>unrealized_pnl</code>, <code>trade_count</code>, <code>win_rate</code>, <code>trade_details</code>).
+      </p>
+      <table>
+        <thead>
+          <tr><th>Broker</th><th>Auth Flow</th><th>Daily Snapshot Source</th><th>1-Year History Support</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Upstox (v2)</strong></td>
+            <td>Standard OAuth 2.0 Authorization Code (<code>/dialog</code> → <code>/login/authorization/token</code>).</td>
+            <td>Positions &amp; trade endpoints via <code>UpstoxClient.fetch_snapshot</code>.</td>
+            <td><strong>Full (up to 3 FYs):</strong> <code>GET /v2/trade/profit-loss/data</code> (pre-matched FIFO by Upstox across <code>EQ</code>, <code>FO</code>, <code>COM</code>, <code>CD</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Dhan (DhanHQ v2)</strong></td>
+            <td>2-step Consent App flow: <code>POST /app/generate-consent</code> → browser login → <code>consume-consent</code> for JWT.</td>
+            <td><code>GET /positions</code> + <code>GET /trades</code> via <code>DhanClient.fetch_pnl_snapshot</code>.</td>
+            <td><strong>Full (1Y+):</strong> <code>GET /v2/trades/{from}/{to}/{page}</code> (raw legs processed through NetPnL's FIFO matcher).</td>
+          </tr>
+          <tr>
+            <td><strong>Angel One (SmartAPI)</strong></td>
+            <td>Publisher Login redirect returning <code>auth_token</code> &amp; <code>refresh_token</code>.</td>
+            <td><code>getPosition</code> + <code>getTradeBook</code> via <code>AngelOneClient</code>.</td>
+            <td><strong>Daily-only API:</strong> SmartAPI does not expose historical back-office tradebooks; builds history daily going forward.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        <strong>Token Refresh Lifecycle (<code>ensure_fresh_token</code> in <code>pnl_sync.py</code>):</strong> Checks <code>token_expires_at</code> with a 5-minute buffer before every sync; automatically refreshes via <code>refresh_token</code> when supported, or marks <code>is_active = False</code> and raises HTTP <code>401</code> with an actionable reconnect prompt.
+      </p>
+    </section>
+
+    <section id="historical-sync">
+      <h2>8. 1-Year Tradebook Sync &amp; FIFO Matching Engine</h2>
+      <p>
+        Implemented in <code>backend/app/services/historical_sync.py</code>, <code>backend/app/api/routes/brokers.py</code>, and <code>frontend/src/app/publish/page.tsx</code>.
+        Designed to ingest 10,000–50,000+ trades across a 365-day window without hitting Nginx/Cloudflare HTTP timeouts, without duplicating records on repeated syncs,
+        and with exact multi-day + multi-broker daily reconciliation.
+      </p>
+
+      <div class="diagram">
+        <svg viewBox="0 0 920 190" width="100%" style="max-width:900px;display:block;margin:0 auto;">
+          <defs>
+            <marker id="arr2" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#64748b"/>
+            </marker>
+          </defs>
+          <rect x="8" y="24" width="140" height="58" rx="8" fill="#18202e" stroke="#3b82f6"/>
+          <text x="78" y="49" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">POST /sync-history</text>
+          <text x="78" y="67" fill="#94a3b8" font-size="10" text-anchor="middle">202 Accepted (&lt;50ms)</text>
+
+          <rect x="178" y="24" width="145" height="58" rx="8" fill="#18202e" stroke="#f43f5e"/>
+          <text x="250" y="49" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">Redis Lock + Job</text>
+          <text x="250" y="67" fill="#94a3b8" font-size="10" text-anchor="middle">SET NX EX 900 · 12 Chunks</text>
+
+          <rect x="353" y="24" width="165" height="58" rx="8" fill="#18202e" stroke="#f59e0b"/>
+          <text x="435" y="49" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">Monthly Broker API</text>
+          <text x="435" y="67" fill="#94a3b8" font-size="10" text-anchor="middle">Upstox / Dhan · 429 Backoff</text>
+
+          <rect x="548" y="24" width="170" height="58" rx="8" fill="#121722" stroke="#10b981"/>
+          <text x="633" y="49" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">broker_trade_legs</text>
+          <text x="633" y="67" fill="#94a3b8" font-size="10" text-anchor="middle">500-row SHA-256 Upsert</text>
+
+          <rect x="748" y="24" width="162" height="58" rx="8" fill="#121722" stroke="#3b82f6"/>
+          <text x="829" y="49" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">FIFO Deque Engine</text>
+          <text x="829" y="67" fill="#94a3b8" font-size="10" text-anchor="middle">Exit-Date P&amp;L + Holding Days</text>
+
+          <rect x="548" y="114" width="170" height="54" rx="8" fill="#121722" stroke="#10b981"/>
+          <text x="633" y="138" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">broker_pnl_daily</text>
+          <text x="633" y="155" fill="#94a3b8" font-size="10" text-anchor="middle">Per (user, date, broker)</text>
+
+          <rect x="315" y="114" width="195" height="54" rx="8" fill="#121722" stroke="#10b981"/>
+          <text x="412" y="138" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">pnl_records Reconciliation</text>
+          <text x="412" y="155" fill="#94a3b8" font-size="10" text-anchor="middle">SUM(brokers) + Merged Details</text>
+
+          <rect x="8" y="114" width="265" height="54" rx="8" fill="#18202e" stroke="#64748b"/>
+          <text x="140" y="138" fill="#f1f5f9" font-size="11.5" font-weight="700" text-anchor="middle">UI Progress Poll (2s)</text>
+          <text x="140" y="155" fill="#94a3b8" font-size="10" text-anchor="middle">GET /sync-jobs/{id} · Auto-Resume</text>
+
+          <line x1="148" y1="53" x2="174" y2="53" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <line x1="323" y1="53" x2="349" y2="53" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <line x1="518" y1="53" x2="544" y2="53" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <line x1="718" y1="53" x2="744" y2="53" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <line x1="829" y1="82" x2="722" y2="128" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <line x1="548" y1="141" x2="514" y2="141" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+          <line x1="315" y1="141" x2="277" y2="141" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+        </svg>
+      </div>
+
+      <h3>Broker Historical API Mechanics &amp; Rate-Limit Handling</h3>
+      <table>
+        <thead>
+          <tr><th>Broker</th><th>Historical Endpoint &amp; Parameters</th><th>Pagination &amp; Resilience</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Upstox (v2)</strong></td>
+            <td><code>GET /v2/trade/profit-loss/data</code><br/>Query: <code>from_date</code> (<code>DD-MM-YYYY</code>), <code>to_date</code>, <code>segment</code> (<code>EQ|FO|COM|CD</code>), <code>financial_year</code> (e.g. <code>2526</code>, <code>2627</code>).</td>
+            <td><code>page_number=1..50</code>, <code>page_size=100</code>. Handles Upstox <code>400/404</code> on empty segments gracefully; retries <code>429</code> with <code>Retry-After</code> exponential backoff.</td>
+          </tr>
+          <tr>
+            <td><strong>Dhan (DhanHQ v2)</strong></td>
+            <td><code>GET /v2/trades/{from-date}/{to-date}/{page-number}</code><br/>Path dates in <code>YYYY-MM-DD</code>, header <code>access-token</code>.</td>
+            <td>0-indexed pages (<code>0..99</code>), stops when page length &lt; 50. Retries <code>429</code> and transient transport errors up to 4 attempts.</td>
+          </tr>
+          <tr>
+            <td><strong>Angel One</strong></td>
+            <td>No historical tradebook endpoint in SmartAPI (<code>getTradeBook</code> &amp; <code>getPosition</code> are current-day only).</td>
+            <td><code>POST /angel_one/sync-history</code> returns HTTP <code>400</code> with clear explanation; UI displays daily-accumulation notice.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Idempotent Deduplication, FIFO State Machine &amp; Edge Cases</h3>
+      <ol>
+        <li><strong>Instant <code>202 Accepted</code> + Concurrency Guard:</strong> <code>POST /api/v1/brokers/{broker}/sync-history</code> checks for an active <code>QUEUED|RUNNING</code> <code>BrokerSyncJob</code> (preventing double-click duplicates), acquires a Redis lock (<code>sync_lock:{user_id}:{broker}</code>), and queues <code>run_historical_sync_job</code> in background. If the user reloads <code>/publish</code>, <code>GET /api/v1/brokers/sync-jobs</code> automatically resumes progress bar polling.</li>
+        <li><strong>SHA-256 Leg Deduplication (<code>compute_leg_dedup_key</code>):</strong> Generates a 64-char key from <code>EXCH:{exchange_trade_id}</code> (or deterministic <code>FALLBACK:{account}|{order/isin}|{side}|{qty}|{price}|{timestamp}</code>) and executes 500-row batch upserts (<code>ON DUPLICATE KEY UPDATE</code> on MySQL, <code>ON CONFLICT DO UPDATE</code> on SQLite). Re-fetching 1 year multiple times produces zero duplicate rows.</li>
+        <li><strong>Chronological FIFO Matching (<code>compute_daily_buckets_from_legs</code>):</strong>
+          <ul>
+            <li>Strictly scoped per <code>(broker_account_id, security_id, exchange_segment, product_type)</code> so Upstox lots never cross-match with Dhan lots.</li>
+            <li>Maintains <code>open_longs</code> and <code>open_shorts</code> <code>deque[OpenLot]</code> queues chronologically.</li>
+            <li>Supports <strong>Long-first (BUY → SELL)</strong>, <strong>Short-first F&amp;O (SELL → BUY)</strong>, <strong>Partial exits &amp; averaging</strong>, and pre-matched <strong><code>CLOSED</code></strong> rows (Upstox).</li>
+            <li><strong>Exit-Date Attribution:</strong> Buying on Day 1 and selling on Day 10 attributes realised P&amp;L to <strong>Day 10</strong> (the realisation date) and tags the trade with <code>entry_date</code>, <code>holding_days</code>, and <code>trade_type</code> (<code>INTRADAY</code>, <code>BTST</code>, or <code>POSITIONAL</code>).</li>
+            <li><strong>Orphan Delivery Sell Guard:</strong> If a <code>CNC</code>/<code>MTF</code>/<code>DELIVERY</code> <code>SELL</code> has no matching prior <code>BUY</code> inside the fetched window (bought &gt;1 year ago), it is counted as an orphan close and <strong>excluded</strong> from realised P&amp;L so sale proceeds are never miscounted as 100% profit.</li>
+          </ul>
+        </li>
+        <li><strong>Multi-Broker Same-Day Reconciliation &amp; Feed Silence:</strong> Upserts <code>BrokerPnLDaily</code> per <code>(user_id, date, broker_name)</code> and invokes <code>_recalculate_daily_record(db, user, d, historical=(d &lt; today))</code>. Same-day Upstox + Dhan trades sum cleanly into <code>PnLRecord.net_pnl</code> with merged top-25 <code>trade_details</code>, while historical dates preserve past timestamps so 250 imported days never flood today's live Community Feed.</li>
+      </ol>
+    </section>
+
+    <section id="realtime">
+      <h2>9. Real-Time Chat, Media Pipeline, UPI &amp; Push Notifications</h2>
+      <ul>
+        <li><strong>WebSocket + Redis Pub/Sub (<code>backend/app/services/chat_pubsub.py</code>, <code>routes/messages.py</code>):</strong>
+          Messages published to a DM or group conversation are persisted to MySQL and broadcast over Redis Pub/Sub channels so connected WebSocket clients receive instant updates across workers. Nginx proxies <code>/api/</code> and <code>/ws/</code> to FastAPI with <code>Upgrade</code> / <code>Connection "upgrade"</code> headers and extended read timeouts.</li>
+        <li><strong>S3 Presigned Media Pipeline (<code>routes/media.py</code>):</strong> Generates short-lived S3 presigned <code>PUT</code> URLs via <code>boto3</code> with server-side MIME allowlisting (JPEG/PNG/WebP images, MP4/WebM videos) and client-side 60-second video duration validation before upload.</li>
+        <li><strong>Online Presence (<code>backend/app/services/presence.py</code>):</strong> Heartbeats set short-TTL keys in Redis for live online indicators.</li>
+        <li><strong>Community Verified Group P&amp;L (<code>backend/app/services/group_pnl.py</code>):</strong> Aggregates verified member P&amp;L inside community rooms and supports inline verified P&amp;L cards inside group chats.</li>
+        <li><strong>0% Fee P2P UPI Tipping (<code>routes/upi.py</code>, <code>UpiQr.tsx</code>):</strong> Validates trader VPA/UPI IDs and renders direct <code>upi://pay</code> QR codes &amp; deep links (NetPnL never touches or custodies user funds).</li>
+        <li><strong>Push Notifications (<code>backend/app/services/fcm.py</code>):</strong> Uses <code>firebase-admin</code> with <code>/app/firebase-service-account.json</code> to deliver background Android/web push notifications to registered <code>device_tokens</code>.</li>
+      </ul>
+    </section>
+
+    <section id="calendar-sim">
+      <h2>10. NSE Market Calendar &amp; Simulation Engine</h2>
+      <ul>
+        <li><strong>NSE Holiday Calendar (<code>backend/app/simulation/market_calendar.py</code>):</strong> Encodes 2025–2027 NSE trading holidays + weekends in IST. On market holidays, the simulation engine automatically pauses, displays the holiday reason banner, and serves the previous trading session's snapshot with its date indicator.</li>
+        <li><strong>Quote-Grounded Scrip Simulation (<code>backend/app/simulation/market_quotes.py</code>):</strong> Generates realistic <code>trade_details</code> (instrument, qty, buy/sell price) anchored to live/realistic option &amp; equity strike ranges so scrip prices remain consistent with underlying spot levels.</li>
+        <li><strong>Admin Controls (<code>backend/app/api/routes/admin.py</code>):</strong> Tabbed admin dashboard for toggling simulation, inspecting metrics, posting/correcting simulated entries, and replying to user DMs.</li>
+      </ul>
+    </section>
+
+    <section id="frontend">
+      <h2>11. Frontend Architecture, 3D Map &amp; Animated Equity Walk</h2>
+      <ul>
+        <li><strong>Responsive Dual Shell:</strong> Adaptive desktop web layout and mobile app shell (<code>MobileAppShell.tsx</code>) with in-app history back-navigation for Capacitor Android.</li>
+        <li><strong>3D Performance Map (<code>frontend/src/components/three/PerformanceOrb.tsx</code>):</strong> Built with React Three Fiber + Three.js. Maps <code>X</code> = session index, <code>Y</code> = cumulative P&amp;L anchored to <code>₹0</code> horizon, <code>Z</code> = drawdown depth below running high-water mark, with interactive bead hover tooltips and native Fullscreen API support.</li>
+        <li><strong>Animated Equity Walk (<code>frontend/src/components/AnimatedEquityWalker.tsx</code>):</strong> Custom SVG + <code>requestAnimationFrame</code> walkthrough where a theme-adaptive minimalist stick-figure trader walks left-to-right across the equity curve using arc-length-locked 2-joint gait kinematics (green climbs, red drops, live floating P&amp;L badge, timeline scrubber, and <code>1x / 2x / 4x / 8x / 10x</code> speed bar), sharing unified fullscreen &amp; mode-switching controls with <code>PerformanceOrb</code>.</li>
+        <li><strong>Lazy-Loaded Trade Book:</strong> Fetches 10-day pages via <code>GET /api/v1/users/{username}/trade-book</code> with expandable scrip chips (<code>TradeDetailsChips.tsx</code>).</li>
+      </ul>
+    </section>
+
+    <section id="seo">
+      <h2>12. SEO, Programmatic Reports &amp; Social Cards</h2>
+      <ul>
+        <li><strong>Programmatic Market Reports (<code>/indian-retail-traders/*</code>):</strong> Dynamic daily, monthly, yearly, and STT/brokerage tax impact pages powered by live aggregated backend data (<code>backend/app/api/routes/reports.py</code>).</li>
+        <li><strong>High-Intent Broker Landing Pages:</strong> <code>/dhan-verified-pnl</code>, <code>/upstox-verified-pnl</code>, <code>/angel-one-verified-pnl</code>, <code>/sensibull-verified-pnl-alternative</code>, and <code>/leaderboard</code> — each backed by live verified feed/leaderboard APIs, canonical URLs, Open Graph / Twitter cards, and <code>FAQPage</code> JSON-LD schemas.</li>
+        <li><strong>Dynamic Sitemap &amp; OG Image:</strong> <code>sitemap.xml</code> and <code>/og-image.png</code> served directly from Next.js App Router.</li>
+      </ul>
+    </section>
+
+    <section id="api-surface">
+      <h2>13. Key API Route Map (<code>/api/v1/...</code>)</h2>
+      <table>
+        <thead>
+          <tr><th>Router</th><th>Prefix</th><th>Key Endpoints</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>auth.py</code></td><td><code>/api/v1/auth</code></td><td>Register, Login, Google OAuth, Refresh Token, Password Reset OTP.</td></tr>
+          <tr><td><code>brokers.py</code></td><td><code>/api/v1/brokers</code></td><td><code>GET /supported</code>, <code>GET /{broker}/authorize</code>, OAuth callbacks, <code>POST /{broker}/sync-history</code> (<code>202</code>), <code>GET /sync-jobs</code>, <code>GET /sync-jobs/{job_id}</code>, <code>DELETE /{link_id}</code>.</td></tr>
+          <tr><td><code>pnl.py</code></td><td><code>/api/v1/pnl</code></td><td><code>POST /sync</code> (today's verified fetch), <code>GET /feed</code>, <code>GET /publish-history</code>, reactions, record pruning.</td></tr>
+          <tr><td><code>users.py</code></td><td><code>/api/v1/users</code></td><td>Public trader profile + 3D timeline, <code>GET /{username}/trade-book</code>, profile update, avatar upload.</td></tr>
+          <tr><td><code>leaderboard.py</code></td><td><code>/api/v1/leaderboard</code></td><td>Today's &amp; All-Time verified rankings, dashboard summary KPIs (Active Traders, % in profit).</td></tr>
+          <tr><td><code>communities.py</code></td><td><code>/api/v1/communities</code></td><td>Create/join/leave communities, group verified P&amp;L aggregation, group chat messages.</td></tr>
+          <tr><td><code>messages.py</code></td><td><code>/api/v1/messages</code></td><td>1-to-1 DMs, conversation list, WebSocket real-time stream.</td></tr>
+          <tr><td><code>reports.py</code></td><td><code>/api/v1/reports</code></td><td>Daily/monthly/yearly retail trader loss &amp; profit aggregates for programmatic SEO pages.</td></tr>
+          <tr><td><code>upi.py</code></td><td><code>/api/v1/upi</code></td><td>Verify UPI VPA, generate P2P <code>upi://pay</code> intents (0% platform fee).</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="tradeoffs">
+      <h2>14. Key Engineering Trade-Offs</h2>
+      <ol>
+        <li><strong>Two-Layer Ledger (<code>broker_trade_legs</code> + <code>broker_pnl_daily</code>) vs. Single P&amp;L Table:</strong>
+          Separating raw deduplicated legs from daily broker summaries makes 1-year re-syncs 100% idempotent, enables exact FIFO matching across multi-day positional trades, and allows multiple brokers on the same day to sum cleanly without data loss.</li>
+        <li><strong><code>202 Accepted</code> Monthly-Chunked Background Jobs vs. Synchronous HTTP Sync:</strong>
+          Active F&amp;O traders can generate 20,000+ trades/year across 100+ paginated broker calls. Running syncs asynchronously with chunked commits and Redis locks prevents Cloudflare/Nginx 60–100s timeouts and makes partial failures resumable.</li>
+        <li><strong>Local Next.js Build + Layer-Copy Deploy vs. On-Server <code>docker build</code>:</strong>
+          Compiling TypeScript + Next.js webpack on a 2 GB RAM EC2 instance risks OOM-killing live MySQL/FastAPI containers. Building locally in ~8s and copying <code>.next</code> onto the runner image keeps production memory stable and deployments fast.</li>
+        <li><strong>Fernet At-Rest Encryption + Unique Broker UID Constraint:</strong>
+          Encrypting tokens in the DB limits blast radius if a backup leaks, while enforcing <code>(broker_name, broker_user_id)</code> uniqueness prevents a single profitable broker account from farming multiple leaderboard identities.</li>
+      </ol>
+    </section>
+  </main>
+</div>
+</body>
+</html>
