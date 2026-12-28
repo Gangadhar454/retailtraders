@@ -18,7 +18,7 @@ import {
   WinRateBars,
 } from "@/components/ReportCharts";
 import { formatSignedINR } from "@/lib/format";
-import { fetchReportsOverview } from "@/lib/reportsApi";
+import { fetchReportsIndex, fetchReportsOverview } from "@/lib/reportsApi";
 import { pageMetadata } from "@/lib/seo";
 
 export const revalidate = 60;
@@ -38,7 +38,10 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function IndianRetailTradersHubPage() {
-  const overview = await fetchReportsOverview();
+  const [overview, indexData] = await Promise.all([
+    fetchReportsOverview(),
+    fetchReportsIndex(),
+  ]);
   const daily = overview?.daily;
   const monthly = overview?.monthly;
   const yearly = overview?.yearly;
@@ -355,6 +358,31 @@ export default async function IndianRetailTradersHubPage() {
                 </Link>
               ))}
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* All Daily Session Reports (Internal Crawl Discovery for Googlebot) */}
+      {indexData && indexData.dates.length > 0 && (
+        <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-extrabold text-foreground">
+              All Daily Session Reports ({indexData.dates.length})
+            </h2>
+            <span className="text-xs text-muted">
+              Direct verified session archives
+            </span>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {indexData.dates.map((d) => (
+              <Link
+                key={d}
+                href={`/indian-retail-traders/daily/${d}`}
+                className="rounded-md border border-line bg-surface-alt px-2.5 py-1 text-[11.5px] font-medium text-ink-soft hover:border-brand hover:text-foreground"
+              >
+                {d}
+              </Link>
+            ))}
           </div>
         </section>
       )}

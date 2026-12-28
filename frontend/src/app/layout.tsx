@@ -125,11 +125,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                   "@type": "WebSite",
                   name: "Retail traders (NetPnL)",
                   url: "https://retailtraders.in",
-                  potentialAction: {
-                    "@type": "SearchAction",
-                    target: "https://retailtraders.in/u/{search_term_string}",
-                    "query-input": "required name=search_term_string",
-                  },
                 },
               ],
             }),

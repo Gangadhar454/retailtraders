@@ -189,9 +189,15 @@ export default async function DailyReportPage({
 
         <div className="rounded-2xl border border-line bg-surface p-5 text-[15px] leading-7 text-ink-soft">
           <p>
-            During this session, {data.stats.profitable_count} traders finished green while{" "}
-            {data.stats.losing_count} traders ended in drawdown. The highest single-day verified
-            gain reached{" "}
+            On <strong className="text-foreground">{label}</strong>,{" "}
+            <strong className="text-foreground">{data.stats.unique_traders}</strong> verified
+            Indian retail traders recorded a combined net P&amp;L of{" "}
+            <strong className={isPositiveDay ? "text-profit" : "text-loss"}>
+              {formatSignedINR(data.stats.net_pnl_total)}
+            </strong>{" "}
+            with <strong className="text-foreground">{data.stats.win_pct}%</strong> finishing
+            profitable ({data.stats.profitable_count} green vs {data.stats.losing_count} red,{" "}
+            {lossPct}% in drawdown). The top verified session reached{" "}
             <strong className="text-profit">{formatSignedINR(data.stats.biggest_gain)}</strong>,
             while the largest loss was{" "}
             <strong className="text-loss">{formatSignedINR(data.stats.biggest_loss)}</strong>.

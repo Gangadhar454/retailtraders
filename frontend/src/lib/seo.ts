@@ -19,12 +19,13 @@ export function pageMetadata({
   path: string;
   keywords?: string[];
 }): Metadata {
-  const url = path === "/" ? SITE : `${SITE}${path}`;
+  const cleanPath = path === "/" ? "/" : path.replace(/\/+$/, "");
+  const url = cleanPath === "/" ? SITE : `${SITE}${cleanPath}`;
   return {
     title,
     description,
     keywords,
-    alternates: { canonical: path },
+    alternates: { canonical: url },
     openGraph: {
       title,
       description,

@@ -11,7 +11,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/`, lastModified: now, changeFrequency: "hourly", priority: 1.0 },
     { url: `${base}/indian-retail-traders`, lastModified: now, changeFrequency: "hourly", priority: 0.95 },
     { url: `${base}/indian-retail-traders/stt-brokerage-tax-impact`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
-    { url: `${base}/leaderboard`, lastModified: now, changeFrequency: "hourly", priority: 0.9 },
+    { url: `${base}/leaderboard`, lastModified: now, changeFrequency: "hourly", priority: 0.95 },
+    { url: `${base}/real-traders-in-india`, lastModified: now, changeFrequency: "hourly", priority: 0.9 },
+    { url: `${base}/profitable-traders-in-india`, lastModified: now, changeFrequency: "hourly", priority: 0.9 },
     { url: `${base}/community`, lastModified: now, changeFrequency: "daily", priority: 0.85 },
     { url: `${base}/dhan-verified-pnl`, lastModified: now, changeFrequency: "daily", priority: 0.85 },
     { url: `${base}/upstox-verified-pnl`, lastModified: now, changeFrequency: "daily", priority: 0.85 },
@@ -51,12 +53,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.75,
   }));
 
-  const traderEntries: MetadataRoute.Sitemap = idx.usernames.map((u) => ({
-    url: `${base}/u/${encodeURIComponent(u)}`,
-    lastModified: now,
-    changeFrequency: "daily",
-    priority: 0.7,
-  }));
+  const traderEntries: MetadataRoute.Sitemap = idx.usernames
+    .filter((u) => Boolean(u) && !u.toLowerCase().includes("search_term_string"))
+    .map((u) => ({
+      url: `${base}/u/${encodeURIComponent(u)}`,
+      lastModified: now,
+      changeFrequency: "daily",
+      priority: 0.7,
+    }));
 
   return [
     ...staticRoutes,

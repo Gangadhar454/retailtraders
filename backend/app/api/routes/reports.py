@@ -170,7 +170,13 @@ async def reports_index(response: Response, db: DbSession) -> dict:
         (
             await db.scalars(
                 select(User.username)
-                .where(User.is_active.is_(True))
+                .join(PnLRecord, PnLRecord.user_id == User.user_id)
+                .where(
+                    User.is_active.is_(True),
+                    PnLRecord.is_verified.is_(True),
+                    PnLRecord.net_pnl != 0,
+                )
+                .distinct()
                 .order_by(User.created_at.desc())
                 .limit(2500)
             )

@@ -183,7 +183,7 @@ export function LeaderboardClient({
         <div>
           <p className="eyebrow">Leaderboard · India</p>
           <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Top Verified Traders in India
+            Top Verified Traders in India — Real Broker-Synced Rankings
           </h1>
           <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-ink-soft">
             Every rank is synced directly via read-only broker APIs across{" "}

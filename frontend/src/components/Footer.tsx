@@ -161,7 +161,19 @@ export function Footer() {
           </Link>
           <span className="text-line-strong" aria-hidden>&middot;</span>
           <Link href="/leaderboard" className="transition-colors hover:text-foreground">
-            Top Verified Traders
+            Top Traders in India
+          </Link>
+          <span className="text-line-strong" aria-hidden>&middot;</span>
+          <Link href="/real-traders-in-india" className="transition-colors hover:text-foreground">
+            Real Verified Traders
+          </Link>
+          <span className="text-line-strong" aria-hidden>&middot;</span>
+          <Link href="/profitable-traders-in-india" className="transition-colors hover:text-foreground">
+            Profitable Traders in India
+          </Link>
+          <span className="text-line-strong" aria-hidden>&middot;</span>
+          <Link href="/indian-retail-traders" className="transition-colors hover:text-foreground">
+            Indian Retail Traders Data
           </Link>
         </div>
 
