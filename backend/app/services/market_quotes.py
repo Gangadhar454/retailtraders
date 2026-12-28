@@ -15,23 +15,25 @@ from typing import Any
 
 import httpx
 
+from app.core.market_calendar import is_nse_trading_day
+
 logger = logging.getLogger("netpnl.market_quotes")
 
 _CACHE_TTL_SEC = 900  # 15 minutes
 _last_fetched_at: float = 0.0
 
 _DEFAULT_SPOTS: dict[str, float] = {
-    "^NSEI": 24150.0,
-    "^NSEBANK": 51850.0,
-    "RELIANCE.NS": 1275.0,
-    "HDFCBANK.NS": 1765.0,
-    "INFY.NS": 1915.0,
-    "TCS.NS": 4140.0,
-    "ICICIBANK.NS": 1295.0,
-    "SBIN.NS": 820.0,
-    "AXISBANK.NS": 1135.0,
-    "LT.NS": 3620.0,
-    "BAJFINANCE.NS": 6980.0,
+    "^NSEI": 25390.0,
+    "^NSEBANK": 63390.0,
+    "RELIANCE.NS": 1230.0,
+    "HDFCBANK.NS": 858.0,
+    "INFY.NS": 1093.0,
+    "TCS.NS": 2492.0,
+    "ICICIBANK.NS": 1646.0,
+    "SBIN.NS": 1102.0,
+    "AXISBANK.NS": 1394.0,
+    "LT.NS": 4220.0,
+    "BAJFINANCE.NS": 1090.0,
 }
 
 _spot_cache: dict[str, float] = dict(_DEFAULT_SPOTS)
@@ -84,17 +86,49 @@ def get_cached_spots() -> dict[str, float]:
     return _spot_cache
 
 
-def _next_thursday_code(ref: date | None = None) -> str:
+def _adjust_for_nse_holiday(exp: date) -> date:
+    """If an expiry falls on an NSE holiday/weekend, move to the prior trading day."""
+    for _ in range(7):
+        if is_nse_trading_day(exp):
+            return exp
+        exp -= timedelta(days=1)
+    return exp
+
+
+def _next_tuesday_expiry(ref: date | None = None) -> str:
+    """NSE NIFTY weekly expiry is every Tuesday (shifted earlier if holiday)."""
     d = ref or date.today()
-    days_ahead = (3 - d.weekday()) % 7
-    exp = d + timedelta(days=days_ahead)
+    days_ahead = (1 - d.weekday()) % 7  # 1 = Tuesday
+    exp = _adjust_for_nse_holiday(d + timedelta(days=days_ahead))
+    if exp < d:
+        exp = _adjust_for_nse_holiday(d + timedelta(days=days_ahead + 7))
+    return exp.strftime("%d%b").upper()
+
+
+def _last_tuesday_monthly_expiry(ref: date | None = None) -> str:
+    """NSE BANKNIFTY monthly expiry is the last Tuesday of the month."""
+    d = ref or date.today()
+
+    def _last_tue(year: int, month: int) -> date:
+        if month == 12:
+            last_day = date(year, 12, 31)
+        else:
+            last_day = date(year, month + 1, 1) - timedelta(days=1)
+        back = (last_day.weekday() - 1) % 7
+        return _adjust_for_nse_holiday(last_day - timedelta(days=back))
+
+    exp = _last_tue(d.year, d.month)
+    if exp < d:
+        ny, nm = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+        exp = _last_tue(ny, nm)
     return exp.strftime("%d%b").upper()
 
 
 def _make_single_trade(
     use_equity: bool,
     leg_pnl: float,
-    exp_code: str,
+    nifty_exp_code: str,
+    bnf_exp_code: str,
 ) -> dict[str, Any]:
     spots = _spot_cache
     if use_equity:
@@ -104,10 +138,10 @@ def _make_single_trade(
         buy_price = round(spot * random.uniform(0.992, 1.008), 2)
         target_move_pct = random.uniform(0.004, 0.022)
         min_qty = max(1, int(abs(leg_pnl) / max(1.0, buy_price * target_move_pct)))
-        qty = max(5, min(2500, min_qty))
+        qty = max(5, min(5000, min_qty))
         sell_price = round(buy_price + (leg_pnl / qty), 2)
-        if sell_price <= 1.0:
-            qty = max(qty, int(abs(leg_pnl) / max(1.0, buy_price * 0.03)) + 1)
+        if sell_price <= buy_price * 0.90:
+            qty = max(qty, int(abs(leg_pnl) / max(1.0, buy_price * 0.025)) + 1)
             sell_price = round(buy_price + (leg_pnl / qty), 2)
         actual_pnl = round((sell_price - buy_price) * qty, 2)
         return {
@@ -120,15 +154,17 @@ def _make_single_trade(
 
     use_bnf = random.random() < 0.35
     if use_bnf:
-        spot = spots.get("^NSEBANK", 51850.0)
+        spot = spots.get("^NSEBANK", 63390.0)
         step = 100
         lot_size = 30
         prefix = "BANKNIFTY"
+        exp_code = bnf_exp_code
     else:
-        spot = spots.get("^NSEI", 24150.0)
+        spot = spots.get("^NSEI", 25390.0)
         step = 50
-        lot_size = 75
+        lot_size = 65
         prefix = "NIFTY"
+        exp_code = nifty_exp_code
 
     atm = round(spot / step) * step
     strike_offset = random.choice([-2, -1, 0, 1, 2]) * step
@@ -146,11 +182,15 @@ def _make_single_trade(
 
     lots = random.randint(1, 5)
     qty = lots * lot_size
-    while buy_price + (leg_pnl / qty) < 2.0 and lots < 40:
+    while buy_price + (leg_pnl / qty) < 5.0 and lots < 60:
         lots += 2
         qty = lots * lot_size
 
-    sell_price = round(max(1.5, buy_price + (leg_pnl / qty)), 2)
+    # Keep option premium realistic without clamping sell_price below 5
+    if buy_price + (leg_pnl / qty) < 5.0:
+        buy_price = round(abs(leg_pnl) / qty + random.uniform(12.0, 45.0), 2)
+
+    sell_price = round(buy_price + (leg_pnl / qty), 2)
     actual_pnl = round((sell_price - buy_price) * qty, 2)
 
     return {
@@ -170,7 +210,8 @@ def generate_realistic_trade_details(
 ) -> list[dict[str, Any]]:
     """Generate `trade_count` (up to 25) realistic script-level trade breakdown rows
     anchored to live spots, with individual P&Ls summing to `net_pnl`."""
-    exp_code = _next_thursday_code(ref_date)
+    nifty_exp = _next_tuesday_expiry(ref_date)
+    bnf_exp = _last_tuesday_monthly_expiry(ref_date)
     n_legs = max(1, min(25, int(trade_count or 1)))
 
     # Partition net_pnl across n_legs (some small wins and losses that sum to net_pnl)
@@ -190,6 +231,6 @@ def generate_realistic_trade_details(
         use_equity = archetype == "swing_trader" or (
             archetype == "scalper" and random.random() < 0.45
         )
-        details.append(_make_single_trade(use_equity, leg_pnl, exp_code))
+        details.append(_make_single_trade(use_equity, leg_pnl, nifty_exp, bnf_exp))
 
     return details
