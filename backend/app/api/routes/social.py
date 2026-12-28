@@ -251,10 +251,11 @@ async def user_presence(username: str, db: DbSession) -> dict[str, object]:
     """Return online status and last_seen_at for `username`."""
     user = await user_by_username(db, username)
     is_on, last_seen = await get_presence(user.user_id)
+    effective_last_seen = last_seen or user.last_login_at
     return {
         "username": user.username,
         "is_online": is_on,
-        "last_seen_at": last_seen.isoformat() if last_seen else None,
+        "last_seen_at": effective_last_seen.isoformat() if effective_last_seen else None,
     }
 
 

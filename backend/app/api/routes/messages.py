@@ -423,7 +423,7 @@ async def list_conversations(
                     last_message_at=last_msg.created_at if last_msg else c.last_message_at,
                     unread_count=unread,
                     is_online=is_on,
-                    last_seen_at=last_seen,
+                    last_seen_at=last_seen or peer.last_login_at,
                 )
             )
 
@@ -537,7 +537,7 @@ async def get_conversation_thread(
                 role=m.role,
                 can_send=bool(m.can_send),
                 is_online=p_map.get(m.user_id, (False, None))[0],
-                last_seen_at=p_map.get(m.user_id, (False, None))[1],
+                last_seen_at=p_map.get(m.user_id, (False, None))[1] or m.user.last_login_at,
                 joined_at=m.joined_at,
             )
             for m in sorted_members
@@ -576,7 +576,7 @@ async def get_conversation_thread(
         created_at=conv.created_at,
         peer=_public(peer) if peer else None,
         is_online=is_on,
-        last_seen_at=last_seen,
+        last_seen_at=(last_seen or peer.last_login_at) if peer else None,
         has_more=has_more,
         messages=[_msg_out(m) for m in msgs],
     )
@@ -1008,7 +1008,7 @@ async def get_thread_with_user(
         created_at=conv.created_at,
         peer=_public(peer),
         is_online=is_on,
-        last_seen_at=last_seen,
+        last_seen_at=last_seen or peer.last_login_at,
         has_more=has_more,
         messages=[_msg_out(m) for m in msgs],
     )
