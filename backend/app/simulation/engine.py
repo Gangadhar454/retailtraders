@@ -236,8 +236,13 @@ async def ensure_cohort_seeded(db: AsyncSession) -> int:
     Ensures all 130 persistent personas exist in the `users` table with `is_simulated = True`.
     Persona creation dates and trading session history strictly start from LAUNCH_DATE (Oct 25, 2026).
     """
-    # 0. Clean up any legacy records prior to LAUNCH_DATE
-    legacy_recs = await db.execute(select(PnLRecord).where(PnLRecord.date < LAUNCH_DATE))
+    # 0. Clean up any legacy simulated records prior to LAUNCH_DATE (never touch real users' 1-year broker history)
+    legacy_recs = await db.execute(
+        select(PnLRecord).where(
+            PnLRecord.date < LAUNCH_DATE,
+            PnLRecord.is_simulated.is_(True),
+        )
+    )
     legacy_list = list(legacy_recs.scalars().all())
     if legacy_list:
         for lr in legacy_list:
