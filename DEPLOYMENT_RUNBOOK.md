@@ -44,6 +44,7 @@ flowchart TD
 | **Remote Repo Path** | `/opt/netpnl` |
 | **Compose File** | `/opt/netpnl/infra/aws/docker-compose.prod.yml` |
 | **Env File (Remote)** | `/opt/netpnl/infra/aws/.env` (never commit secrets to git) |
+| **Firebase Service Account (Remote)** | `/opt/netpnl/backend/firebase-service-account.json` (mounted read-only into `api` at `/app/firebase-service-account.json` via `FIREBASE_CREDENTIALS_FILE` for FCM push notifications; never commit to git) |
 | **S3 Media Bucket** | `retailtraders-media-prod-503601774734` |
 | **CloudFront Domain** | `dzilqpv3eqgvh.cloudfront.net` |
 | **Daily DB Backup** | Host cron dumps MySQL daily to S3 |

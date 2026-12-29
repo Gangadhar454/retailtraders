@@ -57,6 +57,9 @@ services:
       - .env
     environment:
       REDIS_URL: redis://redis:6379/0
+      FIREBASE_CREDENTIALS_FILE: /app/firebase-service-account.json
+    volumes:
+      - ../../backend/firebase-service-account.json:/app/firebase-service-account.json:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
