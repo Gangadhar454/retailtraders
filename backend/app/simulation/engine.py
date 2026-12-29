@@ -75,6 +75,59 @@ def now_ist() -> datetime:
     return datetime.now(IST)
 
 
+def is_weekly_profit_day(d: date) -> bool:
+    """Deterministically pick 1 NSE trading day per ISO week to be a broad green market day."""
+    if not is_nse_trading_day(d):
+        return False
+    iso_year, iso_week, _ = d.isocalendar()
+    monday = d - timedelta(days=d.weekday())
+    trading_days = [
+        monday + timedelta(days=i)
+        for i in range(5)
+        if is_nse_trading_day(monday + timedelta(days=i))
+    ]
+    if not trading_days:
+        return False
+    chosen = random.Random(iso_year * 100 + iso_week).choice(trading_days)
+    return d == chosen
+
+
+_DYNAMIC_FIRST_NAMES = (
+    "Aarav", "Vivaan", "Aditya", "Vihaan", "Arjun", "Sai", "Reyansh", "Ayaan",
+    "Krishna", "Ishaan", "Shaurya", "Atharv", "Pranav", "Rohan", "Karthik",
+    "Siddharth", "Varun", "Nikhil", "Aniket", "Gaurav", "Harsh", "Mayank",
+    "Piyush", "Tushar", "Yash", "Kunal", "Saurabh", "Deepak", "Manish", "Rahul",
+    "Ananya", "Diya", "Saanvi", "Aadhya", "Kavya", "Priya", "Neha", "Pooja",
+    "Shreya", "Riya", "Meera", "Nandini", "Tanvi", "Aishwarya", "Kritika",
+    "Sakshi", "Swati", "Divya", "Sneha", "Pallavi",
+)
+
+_DYNAMIC_LAST_NAMES = (
+    "Sharma", "Verma", "Patel", "Reddy", "Nair", "Iyer", "Menon", "Kulkarni",
+    "Deshmukh", "Joshi", "Agarwal", "Gupta", "Bansal", "Mittal", "Singhal",
+    "Chauhan", "Rathore", "Yadav", "Mishra", "Tiwari", "Pandey", "Dubey",
+    "Srivastava", "Saxena", "Bhattacharya", "Chatterjee", "Mukherjee", "Sen",
+    "Das", "Bose", "Ghosh", "Banerjee", "Natarajan", "Subramanian", "Krishnan",
+    "Rao", "Naidu", "Chowdhury", "Goyal", "Khanna", "Malhotra", "Kapoor",
+    "Mehta", "Shah", "Desai", "Parekh", "Thakur", "Pawar", "Jadhav", "Shinde",
+)
+
+_DYNAMIC_ARCHETYPES = (
+    "options_buyer",
+    "options_seller",
+    "scalper",
+    "expiry_gambler",
+    "swing_trader",
+)
+
+
+def _archetype_for_user(username: str, persona_map: dict[str, Persona]) -> str:
+    if username in persona_map:
+        return persona_map[username]["archetype"]
+    idx = sum(ord(ch) for ch in username) % len(_DYNAMIC_ARCHETYPES)
+    return _DYNAMIC_ARCHETYPES[idx]
+
+
 def is_market_open_ist() -> bool:
     """Checks if current IST time falls within NSE/BSE market hours (09:15 to 15:45 Mon-Fri, excluding NSE holidays)."""
     current = now_ist()
@@ -89,90 +142,84 @@ def _generate_pnl(
     archetype: str,
     is_large_event: bool = False,
     note_probability: float = 0.0,
+    day: date | None = None,
 ) -> tuple[float, int, str | None]:
     """
     Generates realistic P&L amount and trade count based on trader archetype.
-    Includes daily market-regime variance and rare fat-tail profit/loss days
-    so top daily performers vary naturally instead of hitting a flat ceiling.
-    Simulated posts do not include comments/notes.
+    Includes daily market-regime variance, weekly broad-market profit days, and
+    rare fat-tail profit/loss days.
     """
-    # Daily market-regime factor (varies across days: quiet vs trending/expiry days)
-    day_regime = random.Random(date.today().toordinal() * 31337).uniform(0.75, 1.35)
+    eval_day = day or now_ist().date()
+    day_regime = random.Random(eval_day.toordinal() * 31337).uniform(0.75, 1.35)
+    profit_day = is_weekly_profit_day(eval_day)
 
     if archetype == "options_seller":
-        # 68% win rate, steady small greens, occasional high-VIX win or loss
-        is_profit = random.random() < 0.68
+        is_profit = random.random() < (0.78 if profit_day else 0.68)
         if is_profit:
-            if random.random() < 0.08:
+            if random.random() < (0.14 if profit_day else 0.08):
                 pnl = round(random.uniform(12000, 38000) * day_regime, 2)
             else:
                 pnl = round(random.uniform(1200, 11500), 2)
             trades = random.randint(2, 6)
         else:
-            pnl = round(-random.uniform(2500, 18000), 2)
+            pnl = round(-random.uniform(2000, 12000 if profit_day else 18000), 2)
             trades = random.randint(2, 6)
 
     elif archetype == "scalper":
-        # 52% win rate, tight stops, occasional big momentum scalp day
-        is_profit = random.random() < 0.52
+        is_profit = random.random() < (0.68 if profit_day else 0.52)
         trades = random.randint(3, 10)
         if is_profit:
-            if random.random() < 0.10:
+            if random.random() < (0.16 if profit_day else 0.10):
                 pnl = round(random.uniform(8500, 26000) * day_regime, 2)
             else:
                 pnl = round(random.uniform(900, 8200), 2)
         else:
-            pnl = round(-random.uniform(700, 5200), 2)
+            pnl = round(-random.uniform(700, 4200 if profit_day else 5200), 2)
 
     elif archetype == "expiry_gambler":
-        # High volatility, loss-heavy, fat-tail windfalls or Hall of Pain
-        is_profit = random.random() < 0.22
+        is_profit = random.random() < (0.55 if profit_day else 0.22)
         trades = random.randint(6, 32)
         if is_profit:
             tail = random.random()
-            if tail < 0.05:
-                # Rare expiry jackpot
+            if tail < (0.08 if profit_day else 0.05):
                 pnl = round(random.uniform(115000, 240000) * day_regime, 2)
-            elif tail < 0.20:
-                # Strong trend day
+            elif tail < (0.28 if profit_day else 0.20):
                 pnl = round(random.uniform(45000, 115000) * day_regime, 2)
             else:
                 pnl = round(random.uniform(8000, 45000) * day_regime, 2)
         else:
-            if is_large_event and random.random() < 0.15:
-                # Hall of pain loss
+            if is_large_event and not profit_day and random.random() < 0.15:
                 pnl = round(-random.uniform(45000, 140000), 2)
             else:
-                pnl = round(-random.uniform(3500, 26000), 2)
+                pnl = round(-random.uniform(3000, 18000 if profit_day else 26000), 2)
 
     elif archetype == "swing_trader":
-        # Lower trade count, balanced, occasional positional breakout
-        is_profit = random.random() < 0.48
+        is_profit = random.random() < (0.72 if profit_day else 0.48)
         trades = random.randint(1, 3)
         if is_profit:
-            if random.random() < 0.12:
+            if random.random() < (0.18 if profit_day else 0.12):
                 pnl = round(random.uniform(22000, 65000) * day_regime, 2)
             else:
                 pnl = round(random.uniform(3000, 20000), 2)
         else:
-            pnl = round(-random.uniform(2000, 12000), 2)
+            pnl = round(-random.uniform(2000, 9000 if profit_day else 12000), 2)
 
     else:
-        # Default options_buyer: ~86% loss rate (reflects retail market realities)
-        is_profit = random.random() < 0.14
+        # Default options_buyer: ~14% win rate on normal days, ~58% on weekly profit days
+        is_profit = random.random() < (0.58 if profit_day else 0.14)
         trades = random.randint(4, 22)
         if is_profit:
-            if random.random() < 0.12:
+            if random.random() < (0.18 if profit_day else 0.12):
                 pnl = round(random.uniform(24000, 78000) * day_regime, 2)
             else:
-                pnl = round(random.uniform(1800, 22000), 2)
+                pnl = round(random.uniform(2200, 22000), 2)
         else:
-            if random.random() < 0.08:
+            if not profit_day and random.random() < 0.08:
                 pnl = round(-random.uniform(25000, 65000), 2)
-            elif random.random() < 0.40:
-                pnl = round(-random.uniform(5000, 18000), 2)
+            elif random.random() < (0.20 if profit_day else 0.40):
+                pnl = round(-random.uniform(4000, 14000 if profit_day else 18000), 2)
             else:
-                pnl = round(-random.uniform(800, 4500), 2)
+                pnl = round(-random.uniform(700, 4200 if profit_day else 4500), 2)
 
     return pnl, trades, None
 
@@ -200,31 +247,34 @@ def _generate_intraday_delta(
     current_pnl: float,
     current_trades: int,
     note_probability: float = 0.0,
+    day: date | None = None,
 ) -> tuple[float, int, str | None]:
     """Generates an authentic intraday P&L adjustment and extra trades."""
+    profit_day = is_weekly_profit_day(day or now_ist().date())
+
     if archetype == "options_seller":
-        is_profit = random.random() < 0.70
+        is_profit = random.random() < (0.80 if profit_day else 0.70)
         trades = 1 if current_trades >= 12 else random.randint(1, 2)
         delta = round(random.uniform(400, 2200), 2) if is_profit else round(-random.uniform(800, 3800), 2)
 
     elif archetype == "scalper":
-        is_profit = random.random() < 0.50
+        is_profit = random.random() < (0.68 if profit_day else 0.50)
         trades = 1 if current_trades >= 20 else random.randint(1, 3)
         delta = round(random.uniform(350, 2000), 2) if is_profit else round(-random.uniform(400, 1800), 2)
 
     elif archetype == "expiry_gambler":
-        is_profit = random.random() < 0.25
+        is_profit = random.random() < (0.55 if profit_day else 0.25)
         trades = 1 if current_trades >= 35 else random.randint(2, 6)
         delta = round(random.uniform(3500, 22000), 2) if is_profit else round(-random.uniform(2500, 18000), 2)
 
     elif archetype == "swing_trader":
-        is_profit = random.random() < 0.50
+        is_profit = random.random() < (0.72 if profit_day else 0.50)
         trades = 0 if current_trades >= 4 else 1
         delta = round(random.uniform(500, 1800), 2) if is_profit else round(-random.uniform(400, 1400), 2)
 
     else:
         # Default options_buyer
-        is_profit = random.random() < 0.20
+        is_profit = random.random() < (0.60 if profit_day else 0.20)
         trades = 1 if current_trades >= 22 else random.randint(1, 4)
         delta = round(random.uniform(1200, 7500), 2) if is_profit else round(-random.uniform(1500, 8500), 2)
 
@@ -417,13 +467,102 @@ async def ensure_cohort_seeded(db: AsyncSession) -> int:
     return len(existing_users)
 
 
+async def ensure_daily_simulated_growth(
+    db: AsyncSession,
+    target_date: date | None = None,
+) -> int:
+    """Add 1-20 new simulated traders once per NSE trading day so the cohort grows organically."""
+    today = target_date or now_ist().date()
+    if not is_nse_trading_day(today):
+        return 0
+
+    day_start_utc = datetime.combine(today, time.min, tzinfo=IST).astimezone(timezone.utc)
+    day_end_utc = day_start_utc + timedelta(days=1)
+
+    already_added = await db.scalar(
+        select(func.count(User.user_id)).where(
+            User.is_simulated.is_(True),
+            User.created_at >= day_start_utc,
+            User.created_at < day_end_utc,
+        )
+    ) or 0
+    if already_added > 0:
+        return 0
+
+    growth_count = random.Random(today.toordinal() * 9973).randint(1, 20)
+    existing_usernames = set(
+        (await db.scalars(select(User.username))).all()
+    )
+    dummy_hash = hash_password("P@ssword123")
+    now_utc = datetime.now(timezone.utc)
+    created = 0
+
+    for idx in range(growth_count):
+        display_name = ""
+        username = ""
+        for _attempt in range(25):
+            first = random.choice(_DYNAMIC_FIRST_NAMES)
+            last = random.choice(_DYNAMIC_LAST_NAMES)
+            base = f"{first.lower()}_{last.lower()}"
+            candidate = base if base not in existing_usernames else f"{base}_{random.randint(10, 999)}"
+            if candidate not in existing_usernames:
+                display_name = f"{first} {last}"
+                username = candidate
+                existing_usernames.add(candidate)
+                break
+        if not username:
+            username = f"trader_{today.strftime('%m%d')}_{idx}_{random.randint(100, 999)}"
+            display_name = f"Trader {idx + 1}"
+            existing_usernames.add(username)
+
+        initials_seed = "".join(part[0].upper() for part in display_name.split()[:2]) or "TR"
+        user = User(
+            user_id=uuid.uuid4(),
+            email=f"{username}@community.retailtraders.in",
+            password_hash=dummy_hash,
+            display_name=display_name,
+            username=username,
+            bio=None,
+            avatar_seed=initials_seed,
+            verified_upi_id=None,
+            upi_verified_name=None,
+            upi_verification_status="UNVERIFIED",
+            is_active=True,
+            is_simulated=True,
+            trader_tag="Beginner",
+            trader_tag_session_count=0,
+            created_at=now_utc,
+        )
+        db.add(user)
+
+        broker_enum = random.choice([BrokerName.UPSTOX, BrokerName.ANGEL_ONE, BrokerName.DHAN])
+        db.add(
+            LinkedBroker(
+                link_id=uuid.uuid4(),
+                user_id=user.user_id,
+                broker_name=broker_enum,
+                broker_user_id=f"SIM_{username[:8].upper()}",
+                broker_legal_name=display_name,
+                is_active=True,
+                created_at=now_utc,
+            )
+        )
+        created += 1
+
+    if created:
+        await db.commit()
+        logger.info("Added %d new simulated traders for %s", created, today)
+    return created
+
+
 async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]]:
     """
-    Publishes or updates `count` realistic sessions from the persistent 130-cohort.
-    Supports both initial publishes for unposted traders and live intraday trade updates
-    for active traders, keeping the Live Tape buzzing dynamically.
+    Publishes or updates `count` realistic sessions from the persistent cohort.
+    Grows the simulated cohort by 1-20 users each trading day and supports
+    both initial publishes and live intraday trade updates.
     """
     await ensure_cohort_seeded(db)
+    await ensure_daily_simulated_growth(db)
     await refresh_live_spots()
 
     today = now_ist().date()
@@ -482,11 +621,13 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
         selected_unposted = random.sample(available_users, unposted_to_take)
         for user in selected_unposted:
             persona_info = persona_map.get(user.username, {
-                "archetype": "options_buyer",
+                "archetype": _archetype_for_user(user.username, persona_map),
                 "display_name": user.display_name,
             })
 
-            pnl, trades, _ = _generate_pnl(persona_info["archetype"], is_large_event=True)
+            pnl, trades, _ = _generate_pnl(
+                persona_info["archetype"], is_large_event=True, day=today
+            )
 
             # Only verified broker trades are published
             record_verified = True
@@ -544,7 +685,7 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
         for rec in selected_existing:
             user = rec.user
             persona_info = persona_map.get(user.username, {
-                "archetype": "options_buyer",
+                "archetype": _archetype_for_user(user.username, persona_map),
                 "display_name": user.display_name,
             })
 
@@ -552,6 +693,7 @@ async def trigger_burst(db: AsyncSession, count: int = 5) -> list[dict[str, Any]
                 persona_info["archetype"],
                 rec.net_pnl,
                 rec.trade_count,
+                day=today,
             )
 
             rec.trade_count += extra_trades
