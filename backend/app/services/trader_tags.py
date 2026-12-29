@@ -9,7 +9,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.market_calendar import is_nse_trading_day
@@ -287,14 +287,30 @@ def apply_tag_hysteresis(
 
 
 def resolve_stored_trader_tag(user: User) -> str | None:
-    """Fast read-time resolver: returns stored tag, or 'Beginner' if < 8 verified sessions."""
+    """Fast read-time resolver: returns stored tag, or 'Beginner' if < 8 verified sessions.
+
+    Never triggers a lazy SQLAlchemy relationship load on async sessions.
+    """
     if getattr(user, "trader_tag", None):
         return user.trader_tag
-    records = getattr(user, "pnl_records", None) or []
-    verified_count = sum(
-        1 for r in records if r.is_verified and (r.trade_count or 0) > 0 and r.net_pnl != 0
-    )
-    return "Beginner" if verified_count < 8 else None
+
+    session_count = getattr(user, "trader_tag_session_count", None)
+    try:
+        state = inspect(user)
+        records_loaded = "pnl_records" not in state.unloaded
+    except Exception:
+        records_loaded = False
+
+    if records_loaded:
+        records = getattr(user, "pnl_records", None) or []
+        verified_count = sum(
+            1 for r in records if r.is_verified and (r.trade_count or 0) > 0 and r.net_pnl != 0
+        )
+        return "Beginner" if verified_count < 8 else None
+
+    if session_count is None:
+        return "Beginner"
+    return "Beginner" if session_count < 8 else None
 
 
 async def recompute_all_trader_tags(
