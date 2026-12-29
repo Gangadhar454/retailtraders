@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession, user_by_username
@@ -134,6 +135,7 @@ def _msg_out(m: DirectMessage, sender: User | None = None) -> DirectMessageOut:
             pnl_data = None
     return DirectMessageOut(
         message_id=m.message_id,
+        client_msg_id=m.client_msg_id,
         conversation_id=m.conversation_id,
         sender_id=m.sender_id,
         sender_name=s.display_name if s else None,
@@ -851,7 +853,19 @@ async def send_message_to_conversation(
             .values(last_read_at=now)
         )
 
+    client_msg_id = (payload.client_msg_id or "").strip() or None
+    if client_msg_id:
+        existing = await db.scalar(
+            select(DirectMessage).where(
+                DirectMessage.sender_id == current_user.user_id,
+                DirectMessage.client_msg_id == client_msg_id,
+            )
+        )
+        if existing is not None:
+            return _msg_out(existing, current_user)
+
     msg = DirectMessage(
+        client_msg_id=client_msg_id,
         conversation_id=conv.conversation_id,
         sender_id=current_user.user_id,
         recipient_id=recipient_id,
@@ -890,7 +904,20 @@ async def send_message_to_conversation(
                     if notified >= 10:
                         break
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if client_msg_id:
+            existing = await db.scalar(
+                select(DirectMessage).where(
+                    DirectMessage.sender_id == current_user.user_id,
+                    DirectMessage.client_msg_id == client_msg_id,
+                )
+            )
+            if existing is not None:
+                return _msg_out(existing, current_user)
+        raise
     await db.refresh(msg)
 
     out = _msg_out(msg, current_user)
@@ -1073,7 +1100,19 @@ async def send_message_to_user(
     else:
         conv.last_message_at = now
 
+    client_msg_id = (payload.client_msg_id or "").strip() or None
+    if client_msg_id:
+        existing = await db.scalar(
+            select(DirectMessage).where(
+                DirectMessage.sender_id == current_user.user_id,
+                DirectMessage.client_msg_id == client_msg_id,
+            )
+        )
+        if existing is not None:
+            return _msg_out(existing, current_user)
+
     msg = DirectMessage(
+        client_msg_id=client_msg_id,
         conversation_id=conv.conversation_id,
         sender_id=current_user.user_id,
         recipient_id=peer.user_id,
@@ -1089,7 +1128,20 @@ async def send_message_to_user(
         created_at=now,
     )
     db.add(msg)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if client_msg_id:
+            existing = await db.scalar(
+                select(DirectMessage).where(
+                    DirectMessage.sender_id == current_user.user_id,
+                    DirectMessage.client_msg_id == client_msg_id,
+                )
+            )
+            if existing is not None:
+                return _msg_out(existing, current_user)
+        raise
     await db.refresh(msg)
 
     out = _msg_out(msg, current_user)

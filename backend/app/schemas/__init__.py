@@ -631,6 +631,7 @@ class PnlAggregateStats(BaseModel):
 
 class DirectMessageOut(BaseModel):
     message_id: uuid.UUID
+    client_msg_id: str | None = None
     conversation_id: uuid.UUID
     sender_id: uuid.UUID
     sender_name: str | None = None
@@ -644,6 +645,7 @@ class DirectMessageOut(BaseModel):
     pnl_record_id: uuid.UUID | None = None
     pnl_data: PnlMessageSnapshot | None = None
     reply_to_id: uuid.UUID | None = None
+    client_msg_id: str | None = Field(default=None, max_length=64)
     is_read: bool
     edited_at: UtcDateTime | None = None
     created_at: UtcDateTime
@@ -661,6 +663,7 @@ class DirectMessageCreate(BaseModel):
     duration_sec: int | None = Field(default=None, ge=0, le=60)
     pnl_record_id: uuid.UUID | None = None
     reply_to_id: uuid.UUID | None = None
+    client_msg_id: str | None = Field(default=None, max_length=64)
 
 
 class GroupMemberOut(BaseModel):

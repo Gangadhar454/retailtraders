@@ -108,6 +108,7 @@ async def init_models() -> None:
             "ALTER TABLE users ADD COLUMN trader_tag_updated_at DATETIME",
             "ALTER TABLE users ADD COLUMN trader_tag_pending VARCHAR(32)",
             "ALTER TABLE users ADD COLUMN trader_tag_session_count INTEGER DEFAULT 0",
+            "ALTER TABLE direct_messages ADD COLUMN client_msg_id VARCHAR(64)",
         ):
             try:
                 await conn.execute(text(col_sql))

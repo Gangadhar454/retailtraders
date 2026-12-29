@@ -24,6 +24,11 @@ import {
 import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi, messagesApi, socialApi } from "@/lib/api";
+import {
+  generateClientMsgId,
+  removeOutboxItem,
+  upsertOutboxItem,
+} from "@/lib/chatStorage";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type { DirectMessage, PublicUser } from "@/lib/types";
 import { type ChatWsEvent, useChatSocket } from "@/lib/useChatSocket";
@@ -145,6 +150,20 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           if (prev.some((m) => m.message_id === incoming.message_id)) {
             return prev;
           }
+          if (incoming.client_msg_id && user?.user_id) {
+            removeOutboxItem(user.user_id, incoming.client_msg_id);
+            failedPayloadsRef.current.delete(incoming.client_msg_id);
+            const byClientId = prev.findIndex(
+              (m) =>
+                m.client_msg_id === incoming.client_msg_id ||
+                m.message_id === incoming.client_msg_id,
+            );
+            if (byClientId !== -1) {
+              const next = [...prev];
+              next[byClientId] = incoming;
+              return next;
+            }
+          }
           if (incoming.sender_id === user?.user_id) {
             const optIdx = prev.findIndex(
               (m) =>
@@ -219,10 +238,14 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         const sent = await messagesApi.sendTo(peer.username, {
           body: payload.body,
           reply_to_id: payload.reply_to_id ?? undefined,
+          client_msg_id: tempId,
         });
         failedPayloadsRef.current.delete(tempId);
+        if (user?.user_id) removeOutboxItem(user.user_id, tempId);
         setMessages((prev) => {
-          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          const withoutTemp = prev.filter(
+            (m) => m.message_id !== tempId && m.client_msg_id !== tempId,
+          );
           return withoutTemp.some((m) => m.message_id === sent.message_id)
             ? withoutTemp
             : mergeLatestMessages(withoutTemp, [sent]);
@@ -362,12 +385,14 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
       return;
     }
 
-    // Optimistic instant send for text-only messages
+    // Optimistic instant send for text-only messages with persistent idempotency key
     if (!stagedMedia && user) {
-      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const tempId = generateClientMsgId();
       const replyId = replyTo?.message_id ?? null;
+      const createdAt = new Date().toISOString();
       const optimistic: DirectMessage = {
         message_id: tempId,
+        client_msg_id: tempId,
         conversation_id: conversationId ?? "",
         sender_id: user.user_id,
         sender_name: user.display_name,
@@ -377,9 +402,19 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         message_type: "text",
         reply_to_id: replyId,
         is_read: false,
-        created_at: new Date().toISOString(),
+        created_at: createdAt,
         client_status: "sending",
       };
+      upsertOutboxItem(user.user_id, {
+        client_msg_id: tempId,
+        convId: conversationId ?? null,
+        username: peer.username,
+        body: trimmed,
+        reply_to_id: replyId,
+        created_at: createdAt,
+        status: "sending",
+        attempts: 1,
+      });
       setMessages((prev) => [...prev, optimistic]);
       setDraft("");
       setReplyTo(null);
@@ -388,14 +423,28 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         const sent = await messagesApi.sendTo(peer.username, {
           body: trimmed,
           reply_to_id: replyId ?? undefined,
+          client_msg_id: tempId,
         });
+        removeOutboxItem(user.user_id, tempId);
         setMessages((prev) => {
-          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          const withoutTemp = prev.filter(
+            (m) => m.message_id !== tempId && m.client_msg_id !== tempId,
+          );
           return withoutTemp.some((m) => m.message_id === sent.message_id)
             ? withoutTemp
             : mergeLatestMessages(withoutTemp, [sent]);
         });
       } catch {
+        upsertOutboxItem(user.user_id, {
+          client_msg_id: tempId,
+          convId: conversationId ?? null,
+          username: peer.username,
+          body: trimmed,
+          reply_to_id: replyId,
+          created_at: createdAt,
+          status: "failed",
+          attempts: 1,
+        });
         failedPayloadsRef.current.set(tempId, {
           body: trimmed,
           reply_to_id: replyId,

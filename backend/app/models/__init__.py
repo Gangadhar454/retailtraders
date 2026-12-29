@@ -565,10 +565,14 @@ class DirectMessage(Base):
     """Individual text, image, or 1-minute video message inside a conversation."""
 
     __tablename__ = "direct_messages"
+    __table_args__ = (
+        UniqueConstraint("sender_id", "client_msg_id", name="uq_dm_sender_client_msg_id"),
+    )
 
     message_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    client_msg_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("conversations.conversation_id", ondelete="CASCADE"),

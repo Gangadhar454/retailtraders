@@ -34,6 +34,7 @@ import type {
   VerifyPnlResponse,
 } from "./types";
 import { getClientId } from "./clientId";
+import { sendTimeoutSignal } from "./chatStorage";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
@@ -789,6 +790,16 @@ export const adminApi = {
       headers: { Authorization: `Bearer ${token}` },
     }),
 
+  createRandomUsers: (
+    token: string,
+    count: number,
+  ): Promise<{ success: boolean; status: string; requested: number; message: string }> =>
+    apiFetch("/api/v1/admin/create-random-users", {
+      method: "POST",
+      body: { count },
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
   toggleSimulation: (
     token: string,
     enabled: boolean,
@@ -958,12 +969,15 @@ export const messagesApi = {
       duration_sec?: number;
       pnl_record_id?: string;
       reply_to_id?: string;
+      client_msg_id?: string;
     },
-  ): Promise<DirectMessage> =>
-    apiFetch<DirectMessage>(
+  ): Promise<DirectMessage> => {
+    const { signal, cleanup } = sendTimeoutSignal(12_000);
+    return apiFetch<DirectMessage>(
       `/api/v1/messages/conversations/${encodeURIComponent(conversationId)}`,
-      { method: "POST", body: input, auth: true },
-    ),
+      { method: "POST", body: input, auth: true, signal },
+    ).finally(cleanup);
+  },
 
   editMessage: (messageId: string, body: string): Promise<DirectMessage> =>
     apiFetch<DirectMessage>(`/api/v1/messages/${encodeURIComponent(messageId)}`, {
@@ -1062,14 +1076,16 @@ export const messagesApi = {
           media_url?: string;
           duration_sec?: number;
           reply_to_id?: string;
+          client_msg_id?: string;
         },
   ): Promise<DirectMessage> => {
     const payload =
       typeof bodyOrInput === "string" ? { body: bodyOrInput } : bodyOrInput;
+    const { signal, cleanup } = sendTimeoutSignal(12_000);
     return apiFetch<DirectMessage>(
       `/api/v1/messages/with/${encodeURIComponent(username)}`,
-      { method: "POST", body: payload, auth: true },
-    );
+      { method: "POST", body: payload, auth: true, signal },
+    ).finally(cleanup);
   },
 };
 

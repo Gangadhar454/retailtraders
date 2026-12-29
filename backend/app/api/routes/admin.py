@@ -6,19 +6,21 @@ and instant burst simulation controls.
 """
 from __future__ import annotations
 
+import logging
 import random
 import secrets
 import uuid
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import DbSession, TokenDep
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal
 from app.core.security import create_access_token, decode_token
 from app.models import BrokerPnLDaily, Conversation, DirectMessage, PnLRecord, PnLSource, User
 from app.schemas import AdminUserOut, AdminUserPostingOut, UserBlockManualRequest
@@ -26,10 +28,13 @@ from app.services.chat_pubsub import publish_chat_event
 from app.services.fcm import send_fcm_data
 from app.services.pnl_sync import calendar_day_for
 from app.simulation.engine import (
+    create_random_simulated_users,
     get_admin_metrics,
     purge_simulated_data,
     trigger_burst,
 )
+
+logger = logging.getLogger("netpnl.admin")
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -47,6 +52,10 @@ class AdminLoginResponse(BaseModel):
 
 class BurstRequest(BaseModel):
     count: int = Field(default=5, ge=1, le=50, description="Number of traders to burst")
+
+
+class CreateRandomUsersRequest(BaseModel):
+    count: int = Field(ge=1, le=1000, description="Number of random simulated traders to create")
 
 
 class ToggleSimulationRequest(BaseModel):
@@ -118,6 +127,31 @@ async def admin_me(admin: AdminDep) -> dict[str, str]:
 async def admin_metrics(admin: AdminDep, db: DbSession) -> dict[str, Any]:
     """Fetches real-time daily and cumulative user and posting metrics."""
     return await get_admin_metrics(db)
+
+
+async def _create_random_users_task(count: int) -> None:
+    try:
+        async with AsyncSessionLocal() as db:
+            created = await create_random_simulated_users(db, count)
+            logger.info("Admin async random user creation finished: created=%d (requested=%d)", created, count)
+    except Exception:
+        logger.exception("Admin async random user creation failed (requested=%d)", count)
+
+
+@router.post("/create-random-users", status_code=status.HTTP_202_ACCEPTED)
+async def admin_create_random_users(
+    admin: AdminDep,
+    payload: CreateRandomUsersRequest,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
+    """Queue creation of N random simulated traders asynchronously in the background."""
+    background_tasks.add_task(_create_random_users_task, payload.count)
+    return {
+        "success": True,
+        "status": "started",
+        "requested": payload.count,
+        "message": f"Creating {payload.count} random simulated traders in the background. The simulation engine will automatically start posting from them.",
+    }
 
 
 @router.post("/burst")

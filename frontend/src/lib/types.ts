@@ -375,6 +375,7 @@ export interface PnlAggregateStats {
 
 export interface DirectMessage {
   message_id: string;
+  client_msg_id?: string | null;
   conversation_id: string;
   sender_id: string;
   sender_name?: string | null;

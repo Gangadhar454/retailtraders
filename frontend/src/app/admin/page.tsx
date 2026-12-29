@@ -59,6 +59,11 @@ export default function AdminPage() {
   const [simPostError, setSimPostError] = useState<string | null>(null);
   const [simPostResult, setSimPostResult] = useState<AdminSimulatedPostResponse | null>(null);
 
+  const [randomUserCount, setRandomUserCount] = useState<string>("10");
+  const [creatingRandomUsers, setCreatingRandomUsers] = useState(false);
+  const [randomUsersMsg, setRandomUsersMsg] = useState<string | null>(null);
+  const [randomUsersError, setRandomUsersError] = useState<string | null>(null);
+
   const [simChats, setSimChats] = useState<AdminSimulatedChatThread[]>([]);
   const [simChatsLoading, setSimChatsLoading] = useState(false);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -219,6 +224,35 @@ export default function AdminPage() {
       setChatReplyError(err instanceof Error ? err.message : "Failed to send reply.");
     } finally {
       setChatReplySending(false);
+    }
+  }
+
+  async function handleCreateRandomUsers(e: FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    const count = parseInt(randomUserCount.trim(), 10);
+    if (Number.isNaN(count) || count < 1 || count > 1000) {
+      setRandomUsersError("Enter a whole number between 1 and 1000.");
+      return;
+    }
+    setCreatingRandomUsers(true);
+    setRandomUsersError(null);
+    setRandomUsersMsg(null);
+    try {
+      const res = await adminApi.createRandomUsers(token, count);
+      setRandomUsersMsg(res.message);
+      setTimeout(() => {
+        if (token) {
+          void loadMetrics(token);
+          void loadSimTraders(token);
+        }
+      }, 2500);
+    } catch (err) {
+      setRandomUsersError(
+        err instanceof Error ? err.message : "Failed to queue random user creation.",
+      );
+    } finally {
+      setCreatingRandomUsers(false);
     }
   }
 
@@ -1206,6 +1240,65 @@ export default function AdminPage() {
               {simPosting ? "Posting..." : "Post P&L"}
             </button>
           </div>
+        </form>
+      </section>
+      )}
+
+      {/* ─── Create Random Stipulated Users (Async) ─────────────────── */}
+      {adminSection === "post" && (
+      <section className="mt-6 card p-5 sm:p-6 border-brand/25 bg-surface">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="grid h-6 w-6 place-items-center rounded bg-brand/10 text-xs font-bold text-brand">
+                +
+              </span>
+              <h2 className="text-base font-bold text-foreground">
+                Create Random Stipulated Users
+              </h2>
+            </div>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft max-w-2xl">
+              Enter a number (1–1000) to generate random Indian retail trader accounts asynchronously in the
+              background. The simulation engine automatically starts posting verified trades from them.
+            </p>
+          </div>
+        </div>
+
+        {randomUsersError && (
+          <div className="mt-3 rounded-md border border-loss/30 bg-loss-soft p-2.5 text-xs text-loss">
+            {randomUsersError}
+          </div>
+        )}
+
+        {randomUsersMsg && (
+          <div className="mt-3 rounded-md border border-profit/30 bg-profit-soft p-2.5 text-xs text-profit font-medium">
+            {randomUsersMsg}
+          </div>
+        )}
+
+        <form onSubmit={handleCreateRandomUsers} className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="w-44">
+            <label className="mb-1 block text-xs font-semibold text-foreground">
+              Number of Users (N)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              step={1}
+              value={randomUserCount}
+              onChange={(e) => setRandomUserCount(e.target.value)}
+              className="h-9 w-full rounded-lg border border-line bg-surface-alt px-3 font-mono text-sm text-foreground focus:border-brand focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={creatingRandomUsers}
+            className="btn-base btn-primary h-9 px-4 text-xs font-semibold shadow-sm active:scale-95"
+          >
+            {creatingRandomUsers ? "Starting..." : "Create Users (Async)"}
+          </button>
         </form>
       </section>
       )}

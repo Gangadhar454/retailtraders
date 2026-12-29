@@ -31,6 +31,14 @@ import { VerifiedCumulativePnlPill } from "@/components/PnlStatsDisplay";
 import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi, messagesApi, socialApi } from "@/lib/api";
+import {
+  generateClientMsgId,
+  loadOutbox,
+  loadThreadCache,
+  removeOutboxItem,
+  saveThreadCache,
+  upsertOutboxItem,
+} from "@/lib/chatStorage";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
 import type {
   ConversationPreview,
@@ -286,6 +294,58 @@ export function MessagesPanel({
     }
   }, [isAuthenticated]);
 
+  // Hydrate cached messages instantly for slow/flaky networks
+  useEffect(() => {
+    if (!user?.user_id || !activeThreadKey) return;
+    const cached = loadThreadCache(user.user_id, activeThreadKey);
+    if (cached.length > 0 && isInitialThreadLoadRef.current) {
+      setMessages(cached);
+    }
+    const pending = loadOutbox(user.user_id).filter(
+      (o) =>
+        (activeConvId && o.convId === activeConvId) ||
+        (selectedUsername && o.username === selectedUsername),
+    );
+    if (pending.length > 0) {
+      pending.forEach((o) => {
+        failedPayloadsRef.current.set(o.client_msg_id, {
+          body: o.body,
+          reply_to_id: o.reply_to_id,
+          convId: o.convId,
+          username: o.username,
+        });
+      });
+      setMessages((prev) => {
+        const existingIds = new Set(
+          prev.flatMap((m) => [m.message_id, m.client_msg_id ?? ""]).filter(Boolean),
+        );
+        const restored: DirectMessage[] = pending
+          .filter((o) => !existingIds.has(o.client_msg_id))
+          .map((o) => ({
+            message_id: o.client_msg_id,
+            client_msg_id: o.client_msg_id,
+            conversation_id: o.convId ?? "",
+            sender_id: user.user_id,
+            sender_name: user.display_name,
+            sender_username: user.username,
+            body: o.body,
+            message_type: "text",
+            reply_to_id: o.reply_to_id ?? null,
+            is_read: false,
+            created_at: o.created_at,
+            client_status: "failed",
+          }));
+        return restored.length > 0 ? [...prev, ...restored] : prev;
+      });
+    }
+  }, [user?.user_id, user?.display_name, user?.username, activeThreadKey, activeConvId, selectedUsername]);
+
+  // Persist latest real messages per thread for instant offline/slow loading
+  useEffect(() => {
+    if (!user?.user_id || !activeThreadKey || messages.length === 0) return;
+    saveThreadCache(user.user_id, activeThreadKey, messages);
+  }, [user?.user_id, activeThreadKey, messages]);
+
   const loadThread = useCallback(async () => {
     const key = effectiveConvId || selectedUsername || null;
     if (authLoading || !isAuthenticated || !key) return;
@@ -366,6 +426,20 @@ export function MessagesPanel({
             if (prev.some((m) => m.message_id === incoming.message_id)) {
               return prev;
             }
+            if (incoming.client_msg_id && user?.user_id) {
+              removeOutboxItem(user.user_id, incoming.client_msg_id);
+              failedPayloadsRef.current.delete(incoming.client_msg_id);
+              const byClientId = prev.findIndex(
+                (m) =>
+                  m.client_msg_id === incoming.client_msg_id ||
+                  m.message_id === incoming.client_msg_id,
+              );
+              if (byClientId !== -1) {
+                const next = [...prev];
+                next[byClientId] = incoming;
+                return next;
+              }
+            }
             if (incoming.sender_id === user?.user_id) {
               const optIdx = prev.findIndex(
                 (m) =>
@@ -441,24 +515,58 @@ export function MessagesPanel({
   );
 
   const retryFailedOutbox = useCallback(async () => {
-    const entries = Array.from(failedPayloadsRef.current.entries());
-    for (const [tempId, payload] of entries) {
+    const uid = user?.user_id;
+    const persisted = uid ? loadOutbox(uid) : [];
+    const queue: Array<{
+      clientMsgId: string;
+      body: string;
+      reply_to_id?: string | null;
+      convId: string | null;
+      username: string | null;
+    }> = [];
+    const seen = new Set<string>();
+
+    for (const item of persisted) {
+      seen.add(item.client_msg_id);
+      queue.push({
+        clientMsgId: item.client_msg_id,
+        body: item.body,
+        reply_to_id: item.reply_to_id,
+        convId: item.convId,
+        username: item.username,
+      });
+    }
+    for (const [tempId, payload] of Array.from(failedPayloadsRef.current.entries())) {
+      if (!seen.has(tempId)) {
+        queue.push({ clientMsgId: tempId, ...payload });
+      }
+    }
+
+    for (const payload of queue) {
+      const tempId = payload.clientMsgId;
+      if (!payload.convId && !payload.username) continue;
       setMessages((prev) =>
         prev.map((m) =>
-          m.message_id === tempId ? { ...m, client_status: "sending" } : m,
+          m.message_id === tempId || m.client_msg_id === tempId
+            ? { ...m, client_status: "sending" }
+            : m,
         ),
       );
       try {
         const req = {
           body: payload.body,
           reply_to_id: payload.reply_to_id ?? undefined,
+          client_msg_id: tempId,
         };
         const sent = payload.convId
           ? await messagesApi.sendToConversation(payload.convId, req)
           : await messagesApi.sendTo(payload.username!, req);
         failedPayloadsRef.current.delete(tempId);
+        if (uid) removeOutboxItem(uid, tempId);
         setMessages((prev) => {
-          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          const withoutTemp = prev.filter(
+            (m) => m.message_id !== tempId && m.client_msg_id !== tempId,
+          );
           return withoutTemp.some((m) => m.message_id === sent.message_id)
             ? withoutTemp
             : mergeLatestMessages(withoutTemp, [sent]);
@@ -467,12 +575,14 @@ export function MessagesPanel({
       } catch {
         setMessages((prev) =>
           prev.map((m) =>
-            m.message_id === tempId ? { ...m, client_status: "failed" } : m,
+            m.message_id === tempId || m.client_msg_id === tempId
+              ? { ...m, client_status: "failed" }
+              : m,
           ),
         );
       }
     }
-  }, [loadConversations]);
+  }, [user?.user_id, loadConversations]);
 
   const handleResync = useCallback(() => {
     void loadConversations();
@@ -561,6 +671,7 @@ export function MessagesPanel({
     const req = {
       body: stored?.body ?? msg.body,
       reply_to_id: (stored?.reply_to_id ?? msg.reply_to_id) ?? undefined,
+      client_msg_id: msg.client_msg_id ?? msg.message_id,
     };
     setMessages((prev) =>
       prev.map((m) =>
@@ -572,6 +683,7 @@ export function MessagesPanel({
         ? await messagesApi.sendToConversation(convId, req)
         : await messagesApi.sendTo(username!, req);
       failedPayloadsRef.current.delete(msg.message_id);
+      if (user?.user_id) removeOutboxItem(user.user_id, req.client_msg_id);
       setMessages((prev) => {
         const withoutTemp = prev.filter((m) => m.message_id !== msg.message_id);
         return withoutTemp.some((m) => m.message_id === sent.message_id)
@@ -616,14 +728,16 @@ export function MessagesPanel({
       return;
     }
 
-    // Optimistic instant send for text-only messages
+    // Optimistic instant send for text-only messages with persistent idempotency key
     if (!stagedMedia && user) {
-      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const tempId = generateClientMsgId();
       const replyId = replyTo?.message_id ?? null;
       const targetConvId = activeConvId;
       const targetUsername = selectedUsername;
+      const createdAt = new Date().toISOString();
       const optimistic: DirectMessage = {
         message_id: tempId,
+        client_msg_id: tempId,
         conversation_id: targetConvId ?? "",
         sender_id: user.user_id,
         sender_name: user.display_name,
@@ -632,9 +746,19 @@ export function MessagesPanel({
         message_type: "text",
         reply_to_id: replyId,
         is_read: false,
-        created_at: new Date().toISOString(),
+        created_at: createdAt,
         client_status: "sending",
       };
+      upsertOutboxItem(user.user_id, {
+        client_msg_id: tempId,
+        convId: targetConvId,
+        username: targetUsername,
+        body: trimmed,
+        reply_to_id: replyId,
+        created_at: createdAt,
+        status: "sending",
+        attempts: 1,
+      });
       setMessages((prev) => [...prev, optimistic]);
       setDraft("");
       setReplyTo(null);
@@ -643,18 +767,32 @@ export function MessagesPanel({
         const req = {
           body: trimmed,
           reply_to_id: replyId ?? undefined,
+          client_msg_id: tempId,
         };
         const sent = targetConvId
           ? await messagesApi.sendToConversation(targetConvId, req)
           : await messagesApi.sendTo(targetUsername!, req);
+        removeOutboxItem(user.user_id, tempId);
         setMessages((prev) => {
-          const withoutTemp = prev.filter((m) => m.message_id !== tempId);
+          const withoutTemp = prev.filter(
+            (m) => m.message_id !== tempId && m.client_msg_id !== tempId,
+          );
           return withoutTemp.some((m) => m.message_id === sent.message_id)
             ? withoutTemp
             : mergeLatestMessages(withoutTemp, [sent]);
         });
         void loadConversations();
       } catch {
+        upsertOutboxItem(user.user_id, {
+          client_msg_id: tempId,
+          convId: targetConvId,
+          username: targetUsername,
+          body: trimmed,
+          reply_to_id: replyId,
+          created_at: createdAt,
+          status: "failed",
+          attempts: 1,
+        });
         failedPayloadsRef.current.set(tempId, {
           body: trimmed,
           reply_to_id: replyId,

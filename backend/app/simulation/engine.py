@@ -467,51 +467,42 @@ async def ensure_cohort_seeded(db: AsyncSession) -> int:
     return len(existing_users)
 
 
-async def ensure_daily_simulated_growth(
+async def create_random_simulated_users(
     db: AsyncSession,
-    target_date: date | None = None,
+    count: int,
+    *,
+    batch_size: int = 50,
 ) -> int:
-    """Add 1-20 new simulated traders once per NSE trading day so the cohort grows organically."""
-    today = target_date or now_ist().date()
-    if not is_nse_trading_day(today):
+    """Create `count` unique simulated Indian retail traders with active linked brokers."""
+    if count <= 0:
         return 0
 
-    day_start_utc = datetime.combine(today, time.min, tzinfo=IST).astimezone(timezone.utc)
-    day_end_utc = day_start_utc + timedelta(days=1)
-
-    already_added = await db.scalar(
-        select(func.count(User.user_id)).where(
-            User.is_simulated.is_(True),
-            User.created_at >= day_start_utc,
-            User.created_at < day_end_utc,
-        )
-    ) or 0
-    if already_added > 0:
-        return 0
-
-    growth_count = random.Random(today.toordinal() * 9973).randint(1, 20)
-    existing_usernames = set(
-        (await db.scalars(select(User.username))).all()
-    )
+    existing_usernames = set((await db.scalars(select(User.username))).all())
     dummy_hash = hash_password("P@ssword123")
     now_utc = datetime.now(timezone.utc)
+    today_tag = now_ist().strftime("%m%d")
     created = 0
+    pending_in_batch = 0
 
-    for idx in range(growth_count):
+    for idx in range(count):
         display_name = ""
         username = ""
-        for _attempt in range(25):
+        for _attempt in range(30):
             first = random.choice(_DYNAMIC_FIRST_NAMES)
             last = random.choice(_DYNAMIC_LAST_NAMES)
             base = f"{first.lower()}_{last.lower()}"
-            candidate = base if base not in existing_usernames else f"{base}_{random.randint(10, 999)}"
+            candidate = (
+                base
+                if base not in existing_usernames
+                else f"{base}_{random.randint(10, 9999)}"
+            )
             if candidate not in existing_usernames:
                 display_name = f"{first} {last}"
                 username = candidate
                 existing_usernames.add(candidate)
                 break
         if not username:
-            username = f"trader_{today.strftime('%m%d')}_{idx}_{random.randint(100, 999)}"
+            username = f"trader_{today_tag}_{idx}_{random.randint(1000, 99999)}"
             display_name = f"Trader {idx + 1}"
             existing_usernames.add(username)
 
@@ -548,10 +539,45 @@ async def ensure_daily_simulated_growth(
             )
         )
         created += 1
+        pending_in_batch += 1
 
-    if created:
+        if pending_in_batch >= batch_size:
+            await db.commit()
+            pending_in_batch = 0
+
+    if pending_in_batch > 0:
         await db.commit()
-        logger.info("Added %d new simulated traders for %s", created, today)
+
+    logger.info("Created %d random simulated traders", created)
+    return created
+
+
+async def ensure_daily_simulated_growth(
+    db: AsyncSession,
+    target_date: date | None = None,
+) -> int:
+    """Add 1-20 new simulated traders once per NSE trading day so the cohort grows organically."""
+    today = target_date or now_ist().date()
+    if not is_nse_trading_day(today):
+        return 0
+
+    day_start_utc = datetime.combine(today, time.min, tzinfo=IST).astimezone(timezone.utc)
+    day_end_utc = day_start_utc + timedelta(days=1)
+
+    already_added = await db.scalar(
+        select(func.count(User.user_id)).where(
+            User.is_simulated.is_(True),
+            User.created_at >= day_start_utc,
+            User.created_at < day_end_utc,
+        )
+    ) or 0
+    if already_added > 0:
+        return 0
+
+    growth_count = random.Random(today.toordinal() * 9973).randint(1, 20)
+    created = await create_random_simulated_users(db, growth_count)
+    if created:
+        logger.info("Added %d daily growth simulated traders for %s", created, today)
     return created
 
 
