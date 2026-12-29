@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 
 import {
   CommunityFeed,
@@ -38,7 +37,6 @@ export function Dashboard() {
     null,
   );
   const [directChatPeer, setDirectChatPeer] = useState<PublicUser | null>(null);
-  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"feed" | "chat" | "leaders">("feed");
 
   const queryKey = `${filter}:${sort}`;
@@ -154,7 +152,6 @@ export function Dashboard() {
 
   function handleMessageTrader(trader: PublicUser) {
     setDirectChatPeer(trader);
-    setChatDrawerOpen(false);
   }
 
   return (
@@ -246,7 +243,6 @@ export function Dashboard() {
           <MessagesPanel
             activeChatUsername={activeChatUsername}
             onSelectChat={(u) => setActiveChatUsername(u)}
-            onOpenFullChat={() => setChatDrawerOpen(true)}
           />
         </aside>
       </div>
@@ -282,57 +278,12 @@ export function Dashboard() {
         </Link>
       </section>
 
-      {/* Floating Quick Chat Bubble (Desktop) */}
-      <button
-        type="button"
-        onClick={() => setChatDrawerOpen((prev) => !prev)}
-        aria-label="Open Messages"
-        className="fixed bottom-5 right-5 z-40 hidden h-13 w-13 place-items-center rounded-full bg-brand text-white shadow-lg shadow-blue-950/30 transition-transform hover:scale-105 hover:bg-brand-dark cursor-pointer lg:grid"
-      >
-        <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6">
-          <path
-            d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
-
-      {/* Slide-over Chat Drawer (All Messages or 1-on-1 DirectChatWindow) */}
-      {directChatPeer ? (
+      {/* 1-on-1 DirectChatWindow when messaging a trader from the feed */}
+      {directChatPeer && (
         <DirectChatWindow
           peer={directChatPeer}
           onClose={() => setDirectChatPeer(null)}
         />
-      ) : (
-        <AnimatePresence>
-          {chatDrawerOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: 20, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.96 }}
-              transition={{ duration: 0.18 }}
-              className="fixed bottom-20 right-5 z-50 w-[calc(100vw-2.5rem)] max-w-sm shadow-2xl"
-            >
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setChatDrawerOpen(false)}
-                  aria-label="Close chat drawer"
-                  className="absolute right-2.5 top-2.5 z-10 grid h-7 w-7 place-items-center rounded-full bg-surface-alt text-muted hover:text-foreground cursor-pointer"
-                >
-                  &times;
-                </button>
-                <MessagesPanel
-                  activeChatUsername={activeChatUsername}
-                  onSelectChat={(u) => setActiveChatUsername(u)}
-                />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       )}
       <DailyCampaignModal />
     </div>

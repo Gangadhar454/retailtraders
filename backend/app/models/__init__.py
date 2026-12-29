@@ -102,6 +102,12 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_simulated: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     is_manual_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
+    trader_tag: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    trader_tag_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    trader_tag_pending: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    trader_tag_session_count: Mapped[int] = mapped_column(Integer, default=0)
 
     linked_brokers: Mapped[list[LinkedBroker]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="selectin"

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
 import { useAuth } from "@/components/AuthProvider";
+import { TraderTag } from "@/components/TraderTag";
 import { UnverifiedBadge, VerifiedBadge } from "@/components/VerifiedBadge";
 import { publicApi } from "@/lib/api";
 import {
@@ -305,6 +306,7 @@ export function FollowModal({
                               ) : (
                                 <UnverifiedBadge size="sm" />
                               )}
+                              <TraderTag tag={u.trader_tag} size="xs" />
                             </div>
                             <div className="flex items-center gap-2 text-[11.5px] text-muted">
                               <span className="font-mono truncate">@{u.username}</span>

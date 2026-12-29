@@ -19,6 +19,7 @@ from app.schemas import (
 )
 from app.core.market_calendar import get_nse_holiday_name
 from app.services.presence import _get_redis
+from app.services.trader_tags import resolve_stored_trader_tag
 
 # Short-lived in-memory + Redis cache for expensive dashboard aggregate queries
 _DASHBOARD_CACHE: dict[str, tuple[float, object]] = {}
@@ -83,6 +84,7 @@ def _public(user: User) -> PublicUser:
         avatar_url=user.avatar_url,
         created_at=user.created_at,
         is_verified_publisher=has_verified_publish,
+        trader_tag=resolve_stored_trader_tag(user),
     )
 
 

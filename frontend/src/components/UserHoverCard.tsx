@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
 import { useAuth } from "@/components/AuthProvider";
+import { TraderTag } from "@/components/TraderTag";
 import { UnverifiedBadge, VerifiedBadge } from "@/components/VerifiedBadge";
 import { publicApi } from "@/lib/api";
 import {
@@ -544,6 +545,7 @@ export function UserHoverCard({
                     ) : (
                       <UnverifiedBadge size="sm" />
                     )}
+                    <TraderTag tag={card?.trader_tag} size="xs" />
                   </div>
                   <p className="font-mono text-[12px] text-muted">@{username}</p>
 

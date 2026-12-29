@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { TraderTag } from "@/components/TraderTag";
 import { avatarInk, avatarTint, formatINR, formatSignedINR, initials } from "@/lib/format";
 import type { ReportStats, ReportTraderRow } from "@/lib/reportsApi";
 
@@ -194,7 +195,10 @@ export function TopTradersSection({
                 {initials(t.display_name)}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-foreground">{t.display_name}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="truncate text-sm font-bold text-foreground">{t.display_name}</p>
+                  <TraderTag tag={t.trader_tag} size="xs" />
+                </div>
                 <p className="truncate font-mono text-xs text-muted">
                   @{t.username} · {t.sessions} {t.sessions === 1 ? "session" : "sessions"}
                   {t.broker_source ? ` · ${t.broker_source}` : ""}

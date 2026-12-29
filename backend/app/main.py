@@ -5,12 +5,13 @@ import contextlib
 import logging
 import random
 from collections.abc import AsyncIterator
+from datetime import datetime, time as dt_time
 from urllib.parse import parse_qs, urlencode
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.api.routes import (
     admin,
@@ -28,8 +29,11 @@ from app.api.routes import (
 )
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine, init_models
+from app.core.market_calendar import is_nse_trading_day
 from app.core.rate_limit import RateLimitMiddleware
+from app.models import User
 from app.services.pnl_sync import sync_all_linked_brokers
+from app.services.trader_tags import IST as _IST, recompute_all_trader_tags
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -59,10 +63,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.simulation_enabled:
         sim_task = asyncio.create_task(_simulation_loop())
 
+    tag_task: asyncio.Task[None] | None = asyncio.create_task(_trader_tag_loop())
+
     try:
         yield
     finally:
-        for t in (sync_task, sim_task):
+        for t in (sync_task, sim_task, tag_task):
             if t:
                 t.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -86,6 +92,48 @@ async def _sync_loop() -> None:
         except Exception:
             logger.exception("Broker sync sweep failed")
         await asyncio.sleep(interval)
+
+
+async def _trader_tag_loop() -> None:
+    """Recompute trader identity tags once daily after 16:00 IST on NSE trading days."""
+    await asyncio.sleep(10)
+    last_run_date = None
+
+    try:
+        async with AsyncSessionLocal() as db:
+            missing_id = await db.scalar(
+                select(User.user_id)
+                .where(User.is_active.is_(True), User.trader_tag.is_(None))
+                .limit(1)
+            )
+            if missing_id is not None:
+                updated = await recompute_all_trader_tags(db)
+                await db.commit()
+                logger.info("Startup trader tag backfill updated %s traders", updated)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Startup trader tag backfill failed")
+
+    while True:
+        try:
+            now_ist = datetime.now(_IST)
+            today_ist = now_ist.date()
+            if (
+                last_run_date != today_ist
+                and now_ist.time() >= dt_time(16, 0)
+                and is_nse_trading_day(today_ist)
+            ):
+                async with AsyncSessionLocal() as db:
+                    updated = await recompute_all_trader_tags(db, now=now_ist)
+                    await db.commit()
+                last_run_date = today_ist
+                logger.info("Daily trader tag recompute updated %s traders", updated)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Daily trader tag recompute failed")
+        await asyncio.sleep(300)
 
 
 async def _simulation_loop() -> None:
@@ -122,6 +170,48 @@ async def _simulation_loop() -> None:
             settings.simulation_interval_max_seconds,
         )
         await asyncio.sleep(interval)
+
+
+async def _trader_tag_loop() -> None:
+    """Recompute trader identity tags once daily after 16:00 IST on NSE trading days."""
+    await asyncio.sleep(10)
+    last_run_date = None
+
+    try:
+        async with AsyncSessionLocal() as db:
+            missing_id = await db.scalar(
+                select(User.user_id)
+                .where(User.is_active.is_(True), User.trader_tag.is_(None))
+                .limit(1)
+            )
+            if missing_id is not None:
+                updated = await recompute_all_trader_tags(db)
+                await db.commit()
+                logger.info("Startup trader tag backfill updated %s traders", updated)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Startup trader tag backfill failed")
+
+    while True:
+        try:
+            now_ist = datetime.now(_IST)
+            today_ist = now_ist.date()
+            if (
+                last_run_date != today_ist
+                and now_ist.time() >= dt_time(16, 0)
+                and is_nse_trading_day(today_ist)
+            ):
+                async with AsyncSessionLocal() as db:
+                    updated = await recompute_all_trader_tags(db, now=now_ist)
+                    await db.commit()
+                last_run_date = today_ist
+                logger.info("Daily trader tag recompute updated %s traders", updated)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Daily trader tag recompute failed")
+        await asyncio.sleep(300)
 
 
 app = FastAPI(

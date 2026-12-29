@@ -13,6 +13,7 @@ import { TradeDetailsChips } from "@/components/TradeDetailsChips";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
   communitiesApi,
@@ -22,7 +23,13 @@ import {
   socialApi,
   userApi,
 } from "@/lib/api";
-import { avatarInk, avatarTint, formatSignedCompact, initials } from "@/lib/format";
+import {
+  fetchReportsIndex,
+  fetchReportsOverview,
+  type ReportsIndex,
+  type ReportsOverview,
+} from "@/lib/reportsApi";
+import { avatarInk, avatarTint, formatSignedCompact, formatSignedINR, initials } from "@/lib/format";
 import type {
   CommunityItem,
   DirectMessage,
@@ -33,7 +40,7 @@ import type {
 } from "@/lib/types";
 import { type ChatWsEvent, useChatSocket } from "@/lib/useChatSocket";
 
-type AppTab = "pulse" | "chats" | "communities" | "publish";
+type AppTab = "pulse" | "reports" | "chats" | "communities" | "publish";
 
 const CACHE_KEY = "netpnl_app_cache_v1";
 
@@ -162,6 +169,9 @@ export function MobileAppShell() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [reportsOverview, setReportsOverview] = useState<ReportsOverview | null>(null);
+  const [reportsIndex, setReportsIndex] = useState<ReportsIndex | null>(null);
+  const [reportsLoading, setReportsLoading] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const chatBackHandlerRef = useRef<(() => boolean) | null>(null);
   const handlingPopRef = useRef(false);
@@ -245,6 +255,7 @@ export function MobileAppShell() {
         const tabParam = sp.get("tab");
         if (
           tabParam === "pulse" ||
+          tabParam === "reports" ||
           tabParam === "chats" ||
           tabParam === "communities" ||
           tabParam === "publish"
@@ -453,6 +464,24 @@ export function MobileAppShell() {
   }, [authLoading, isAuthenticated]);
 
   // Load linked brokers when Publish tab is opened
+  useEffect(() => {
+    if (activeTab !== "reports" || reportsOverview) return;
+    let cancelled = false;
+    setReportsLoading(true);
+    void Promise.all([fetchReportsOverview(), fetchReportsIndex()])
+      .then(([ov, idx]) => {
+        if (cancelled) return;
+        setReportsOverview(ov);
+        setReportsIndex(idx);
+      })
+      .finally(() => {
+        if (!cancelled) setReportsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, reportsOverview]);
+
   useEffect(() => {
     if (!isAuthenticated || activeTab !== "publish") return;
     let cancelled = false;
@@ -1195,13 +1224,14 @@ export function MobileAppShell() {
                     />
                   </div>
 
-                  <Link
-                    href="/indian-retail-traders"
-                    className="mt-4 flex items-center justify-between rounded-2xl bg-white px-3.5 py-2.5 text-[12.5px] font-semibold text-[#0B1F44] active:scale-[0.99] transition"
+                  <button
+                    type="button"
+                    onClick={() => handleTabSwitch("reports")}
+                    className="mt-4 flex w-full items-center justify-between rounded-2xl bg-white px-3.5 py-2.5 text-[12.5px] font-semibold text-[#0B1F44] active:scale-[0.99] transition cursor-pointer"
                   >
                     <span>Read today&apos;s full market report</span>
                     <span aria-hidden>→</span>
-                  </Link>
+                  </button>
 
                   <div className="mt-4 grid grid-cols-3 gap-2">
                     <div className="rounded-2xl bg-white/10 p-2.5">
@@ -1299,11 +1329,12 @@ export function MobileAppShell() {
                               </span>
                             )}
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1">
+                              <div className="flex flex-wrap items-center gap-1">
                                 <span className="truncate text-[13px] font-bold text-foreground">
                                   {tr.display_name}
                                 </span>
                                 {tr.is_verified_publisher && <VerifiedBadge size="sm" label="" />}
+                                <TraderTag tag={tr.trader_tag} size="xs" />
                               </div>
                               <span className="block truncate font-mono text-[11px] text-muted">
                                 @{tr.username}
@@ -1453,12 +1484,13 @@ export function MobileAppShell() {
                             </span>
                           )}
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="truncate text-[15px] font-bold text-foreground">
                                 {u.display_name}
                               </span>
                               {entry.is_verified && <VerifiedBadge size="sm" label="" />}
                               <BrokerIcon brokerSource={entry.broker_source} size="xs" />
+                              <TraderTag tag={u.trader_tag} size="xs" />
                             </div>
                             <span className="block truncate font-mono text-[11.5px] text-muted">
                               @{u.username} · {entry.trade_count} trades
@@ -1613,6 +1645,167 @@ export function MobileAppShell() {
             </div>
           )}
         </div>
+
+        {/* TAB: REPORTS (Mobile Native View) */}
+        {activeTab === "reports" && (
+          <div className="h-full overflow-y-auto px-4 py-4 space-y-4">
+            <div className="rounded-3xl bg-gradient-to-br from-[#0B1F44] via-[#122D61] to-[#1D4ED8] p-4 text-white shadow-md">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
+                  Broker-Verified Market Report
+                </span>
+                {reportsOverview?.latest_day && (
+                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold">
+                    {reportsOverview.latest_day}
+                  </span>
+                )}
+              </div>
+              <h2 className="mt-1.5 text-[18px] font-bold tracking-tight">
+                Indian Retail Traders P&amp;L
+              </h2>
+              <p className="mt-1 text-[12px] text-blue-100/85">
+                Live verified outcomes across Upstox, Angel One &amp; Dhan — zero manual entries.
+              </p>
+
+              {reportsLoading && !reportsOverview ? (
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-16 animate-pulse rounded-2xl bg-white/10" />
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  {[
+                    { label: "Today", stat: reportsOverview?.daily },
+                    { label: "This Month", stat: reportsOverview?.monthly },
+                    { label: "This Year", stat: reportsOverview?.yearly },
+                  ].map(({ label, stat }) => {
+                    const val = stat?.net_pnl_total ?? 0;
+                    return (
+                      <div key={label} className="rounded-2xl bg-white/10 p-2.5">
+                        <span className="block text-[10px] text-blue-200/85">{label}</span>
+                        <span
+                          className={`mt-0.5 block font-mono tabular-nums text-[13px] font-bold ${
+                            val > 0 ? "text-emerald-300" : val < 0 ? "text-rose-300" : "text-white"
+                          }`}
+                        >
+                          {stat ? formatSignedINR(val) : "—"}
+                        </span>
+                        <span className="mt-0.5 block text-[10px] text-blue-100/75">
+                          {stat ? `${stat.win_pct}% win` : ""}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {reportsOverview?.daily && (
+              <div className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[14px] font-bold text-foreground">Latest Session Breakdown</h3>
+                  <span className="font-mono text-[11px] text-muted">
+                    {reportsOverview.daily.unique_traders} traders
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 text-[12px]">
+                  <div className="rounded-xl bg-profit-soft/60 p-3">
+                    <span className="block text-[10.5px] font-medium text-muted">Profitable</span>
+                    <span className="mt-0.5 block font-mono text-[15px] font-bold text-profit">
+                      {reportsOverview.daily.profitable_count} ({reportsOverview.daily.win_pct}%)
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-loss-soft/60 p-3">
+                    <span className="block text-[10.5px] font-medium text-muted">In Loss</span>
+                    <span className="mt-0.5 block font-mono text-[15px] font-bold text-loss">
+                      {reportsOverview.daily.losing_count} ({(100 - reportsOverview.daily.win_pct).toFixed(1)}%)
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-surface-alt p-3">
+                    <span className="block text-[10.5px] font-medium text-muted">Top Session</span>
+                    <span className="mt-0.5 block font-mono text-[14px] font-bold text-profit">
+                      {formatSignedINR(reportsOverview.daily.biggest_gain)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-surface-alt p-3">
+                    <span className="block text-[10.5px] font-medium text-muted">Worst Session</span>
+                    <span className="mt-0.5 block font-mono text-[14px] font-bold text-loss">
+                      {formatSignedINR(reportsOverview.daily.biggest_loss)}
+                    </span>
+                  </div>
+                </div>
+                {(reportsOverview.daily.est_brokerage || reportsOverview.daily.est_stt_taxes) ? (
+                  <div className="rounded-xl border border-line/70 bg-surface-alt px-3 py-2 text-[11.5px] text-ink-soft">
+                    Est. Brokerage &amp; STT today:{" "}
+                    <span className="font-mono font-semibold text-foreground">
+                      {formatSignedINR(-((reportsOverview.daily.est_brokerage ?? 0) + (reportsOverview.daily.est_stt_taxes ?? 0)))}
+                    </span>{" "}
+                    across {reportsOverview.daily.total_trades ?? 0} trades
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {(reportsOverview?.recent_days?.length ?? 0) > 0 && (
+              <div className="rounded-2xl border border-line bg-surface p-4 space-y-2.5">
+                <h3 className="text-[14px] font-bold text-foreground">Recent Trading Days</h3>
+                <div className="divide-y divide-line">
+                  {reportsOverview!.recent_days.slice(0, 7).map((d) => (
+                    <Link
+                      key={d.date}
+                      href={`/indian-retail-traders/daily/${d.date}`}
+                      className="flex items-center justify-between py-2.5 text-[12.5px]"
+                    >
+                      <div>
+                        <span className="font-semibold text-foreground">{d.date}</span>
+                        <span className="ml-2 font-mono text-[11px] text-muted">
+                          {d.trader_count} traders · {d.win_pct}% green
+                        </span>
+                      </div>
+                      <span
+                        className={`font-mono font-bold ${
+                          d.net_pnl_total >= 0 ? "text-profit" : "text-loss"
+                        }`}
+                      >
+                        {formatSignedINR(d.net_pnl_total)}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {reportsIndex && (reportsIndex.months.length > 0 || reportsIndex.years.length > 0) && (
+              <div className="rounded-2xl border border-line bg-surface p-4 space-y-2.5">
+                <h3 className="text-[14px] font-bold text-foreground">Archives</h3>
+                <div className="flex flex-wrap gap-2">
+                  {reportsIndex.months.slice(0, 6).map((ym) => {
+                    const [y, m] = ym.split("-");
+                    return (
+                      <Link
+                        key={ym}
+                        href={`/indian-retail-traders/monthly/${y}/${m}`}
+                        className="rounded-xl border border-line bg-surface-alt px-3 py-1.5 font-mono text-[11.5px] font-semibold text-foreground"
+                      >
+                        {ym}
+                      </Link>
+                    );
+                  })}
+                  {reportsIndex.years.slice(0, 3).map((y) => (
+                    <Link
+                      key={y}
+                      href={`/indian-retail-traders/yearly/${y}`}
+                      className="rounded-xl border border-brand/30 bg-brand-soft px-3 py-1.5 font-mono text-[11.5px] font-semibold text-brand"
+                    >
+                      {y} Full Year
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* TAB 3: COMMUNITIES */}
         {activeTab === "communities" && (
@@ -1920,11 +2113,12 @@ export function MobileAppShell() {
                           {initials(t.display_name)}
                         </span>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1">
                             <span className="truncate text-[14px] font-semibold text-foreground">
                               {t.display_name}
                             </span>
                             {t.is_verified_publisher && <VerifiedBadge size="sm" label="" />}
+                            <TraderTag tag={t.trader_tag} size="xs" />
                           </div>
                           <span className="block font-mono text-[11.5px] text-muted">
                             @{t.username}
@@ -1955,7 +2149,7 @@ export function MobileAppShell() {
               { id: "publish", label: "Publish", badge: 0 },
             ] as const
           ).map((tab) => {
-            const active = tab.id !== "reports" && activeTab === tab.id;
+            const active = activeTab === tab.id;
             const className = `relative flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold active:scale-95 transition ${
               active ? "text-brand" : "text-ink-soft"
             }`;
@@ -2000,15 +2194,6 @@ export function MobileAppShell() {
                 )}
               </span>
             );
-
-            if (tab.id === "reports") {
-              return (
-                <Link key={tab.id} href="/indian-retail-traders" className={className}>
-                  {icon}
-                  <span>{tab.label}</span>
-                </Link>
-              );
-            }
 
             return (
               <button

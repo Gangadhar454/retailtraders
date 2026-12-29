@@ -10,6 +10,7 @@ import { PnlTicker } from "@/components/AnimatedNumber";
 import { PostReactions } from "@/components/PostReactions";
 import { TradeDetailsChips } from "@/components/TradeDetailsChips";
 import { UserHoverCard } from "@/components/UserHoverCard";
+import { TraderTag } from "@/components/TraderTag";
 import { UnverifiedBadge, VerifiedBadge } from "@/components/VerifiedBadge";
 import { avatarInk, avatarTint, formatDate, formatPostDateTime, initials, pnlTone } from "@/lib/format";
 import { publicApi } from "@/lib/api";
@@ -188,6 +189,7 @@ function LeaderboardRow({
             ) : (
               <UnverifiedBadge size="sm" />
             )}
+            <TraderTag tag={entry.user.trader_tag} size="xs" />
             {canDonate && onDonate && (
               <button
                 type="button"

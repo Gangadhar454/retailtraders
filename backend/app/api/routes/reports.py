@@ -112,6 +112,7 @@ async def _top_traders_range(
             select(
                 User.username,
                 User.display_name,
+                User.trader_tag,
                 func.sum(PnLRecord.net_pnl).label("total_pnl"),
                 func.count(PnLRecord.record_id).label("sessions"),
                 func.max(PnLRecord.broker_source).label("broker_source"),
@@ -123,7 +124,7 @@ async def _top_traders_range(
                 PnLRecord.date < end,
                 PnLRecord.net_pnl != 0,
             )
-            .group_by(User.user_id, User.username, User.display_name)
+            .group_by(User.user_id, User.username, User.display_name, User.trader_tag)
             .order_by(func.sum(PnLRecord.net_pnl).desc())
             .limit(limit)
         )
@@ -133,6 +134,7 @@ async def _top_traders_range(
         {
             "username": r.username,
             "display_name": r.display_name,
+            "trader_tag": r.trader_tag,
             "net_pnl": round(float(r.total_pnl or 0.0), 2),
             "sessions": int(r.sessions or 0),
             "broker_source": r.broker_source,

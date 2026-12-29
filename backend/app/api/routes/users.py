@@ -37,6 +37,7 @@ from app.services.follows import (
     unfollow_user,
 )
 from app.services.performance import PnLPoint, compute_stats
+from app.services.trader_tags import resolve_stored_trader_tag
 from app.services.reactions import (
     VALID_REACTIONS,
     get_cumulative_reaction_summary,
@@ -58,6 +59,7 @@ def _public(user: User) -> PublicUser:
         avatar_url=user.avatar_url,
         created_at=user.created_at,
         is_verified_publisher=has_verified_publish,
+        trader_tag=resolve_stored_trader_tag(user),
     )
 
 

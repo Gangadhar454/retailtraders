@@ -21,6 +21,7 @@ export interface ReportStats {
 export interface ReportTraderRow {
   username: string;
   display_name: string;
+  trader_tag?: string | null;
   net_pnl: number;
   sessions: number;
   broker_source: string | null;

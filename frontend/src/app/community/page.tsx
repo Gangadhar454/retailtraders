@@ -10,6 +10,7 @@ import { CommunityInfoModal } from "@/components/CommunityInfoModal";
 import { MessagesPanel } from "@/components/MessagesPanel";
 import { VerifiedCumulativePnlPill } from "@/components/PnlStatsDisplay";
 import { UserAvatar } from "@/components/UserAvatar";
+import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { communitiesApi, mediaApi, publicApi, socialApi } from "@/lib/api";
 import { formatINR, initials, pnlTone } from "@/lib/format";
@@ -604,6 +605,7 @@ function CommunityContent() {
                             {t.is_verified_publisher && (
                               <VerifiedBadge size="sm" label="" />
                             )}
+                            <TraderTag tag={t.trader_tag} size="xs" />
                           </div>
                           <p className="truncate text-[12px] text-muted">
                             @{t.username}
@@ -654,6 +656,7 @@ function CommunityContent() {
                               entry.user.is_verified_publisher) && (
                               <VerifiedBadge size="sm" label="" />
                             )}
+                            <TraderTag tag={entry.user.trader_tag} size="xs" />
                           </div>
                           <p className="truncate text-[12px] text-muted">
                             @{entry.user.username} &middot;{" "}

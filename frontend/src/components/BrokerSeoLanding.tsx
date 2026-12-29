@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { BrokerIcon } from "@/components/BrokerIcon";
+import { TraderTag } from "@/components/TraderTag";
 import { formatSignedINR } from "@/lib/format";
 import type { FeedEntry, Sentiment } from "@/lib/types";
 
@@ -145,11 +146,12 @@ export function BrokerSeoLanding({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate text-sm font-bold text-foreground">
                           {item.user.display_name}
                         </span>
                         <BrokerIcon brokerSource={item.record.broker_source} size="sm" />
+                        <TraderTag tag={item.user.trader_tag} size="xs" />
                       </div>
                       <p className="text-xs text-muted truncate">@{item.user.username}</p>
                     </div>

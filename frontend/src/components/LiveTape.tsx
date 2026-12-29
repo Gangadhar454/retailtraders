@@ -6,6 +6,7 @@ import { useCallback, useMemo } from "react";
 import { publicApi } from "@/lib/api";
 import { formatRelative, formatSignedINR } from "@/lib/format";
 import { usePolling } from "@/lib/hooks";
+import { TraderTag } from "@/components/TraderTag";
 import { UserHoverCard } from "@/components/UserHoverCard";
 import type { FeedEntry, FeedResponse } from "@/lib/types";
 
@@ -44,8 +45,11 @@ function TapeChip({
           {initials(entry.user.display_name)}
         </span>
         <span className="min-w-0">
-          <span className="block max-w-[7.5rem] truncate text-[12px] font-semibold text-foreground">
-            {entry.user.display_name}
+          <span className="flex items-center gap-1.5">
+            <span className="max-w-[7.5rem] truncate text-[12px] font-semibold text-foreground">
+              {entry.user.display_name}
+            </span>
+            <TraderTag tag={entry.user.trader_tag} size="xs" />
           </span>
           <span className="block text-[10.5px] text-muted">
             {formatRelative(entry.record.created_at)}

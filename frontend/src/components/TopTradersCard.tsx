@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { BrokerIcon } from "@/components/BrokerIcon";
+import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { avatarInk, avatarTint, formatINR, initials, pnlTone } from "@/lib/format";
 import type { LeaderboardEntry } from "@/lib/types";
@@ -165,7 +166,7 @@ export function TopTradersCard({
                 )}
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     <span className="truncate text-[13px] font-semibold text-foreground">
                       {entry.user.display_name}
                     </span>
@@ -173,6 +174,7 @@ export function TopTradersCard({
                       <VerifiedBadge size="sm" label="" />
                     )}
                     <BrokerIcon brokerSource={entry.broker_source} size="xs" />
+                    <TraderTag tag={entry.user.trader_tag} size="xs" />
                   </div>
                 </div>
 

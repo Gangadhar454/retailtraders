@@ -14,6 +14,7 @@ import { DirectChatWindow } from "@/components/DirectChatWindow";
 import { FollowModal } from "@/components/FollowModal";
 import { PostReactions } from "@/components/PostReactions";
 import { updateUserCardCache } from "@/components/UserHoverCard";
+import { TraderTag } from "@/components/TraderTag";
 import { UnverifiedBadge, VerifiedBadge } from "@/components/VerifiedBadge";
 import { UpiQr } from "@/components/UpiQr";
 import { publicApi } from "@/lib/api";
@@ -375,6 +376,7 @@ export function ProfileView({
               ) : (
                 <UnverifiedBadge />
               )}
+              <TraderTag tag={user.trader_tag} />
             </div>
 
             <p className="mt-1 text-[13px] text-ink-soft">

@@ -11,6 +11,7 @@ from app.api.deps import CurrentUser, DbSession, user_by_username
 from app.models import DeviceToken, Notification, PnLRecord, PostComment, User
 from app.services.fcm import send_fcm_data
 from app.services.presence import get_presence, mark_offline, mark_online
+from app.services.trader_tags import resolve_stored_trader_tag
 from app.schemas import (
     GlobalSearchResponse,
     NotificationListResponse,
@@ -35,6 +36,7 @@ def _public(user: User) -> PublicUser:
         avatar_url=user.avatar_url,
         created_at=user.created_at,
         is_verified_publisher=has_verified,
+        trader_tag=resolve_stored_trader_tag(user),
     )
 
 

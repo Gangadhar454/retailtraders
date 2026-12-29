@@ -21,6 +21,7 @@ import {
   DateSeparatorPill,
   isSameDay,
 } from "@/components/ChatMessageBubble";
+import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi, messagesApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
@@ -140,11 +141,26 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
         data.message
       ) {
         const incoming = data.message as DirectMessage;
-        setMessages((prev) =>
-          prev.some((m) => m.message_id === incoming.message_id)
-            ? prev
-            : mergeLatestMessages(prev, [incoming]),
-        );
+        setMessages((prev) => {
+          if (prev.some((m) => m.message_id === incoming.message_id)) {
+            return prev;
+          }
+          if (incoming.sender_id === user?.user_id) {
+            const optIdx = prev.findIndex(
+              (m) =>
+                m.client_status === "sending" &&
+                m.sender_id === incoming.sender_id &&
+                m.body === incoming.body &&
+                (m.reply_to_id ?? null) === (incoming.reply_to_id ?? null),
+            );
+            if (optIdx !== -1) {
+              const next = [...prev];
+              next[optIdx] = incoming;
+              return next;
+            }
+          }
+          return mergeLatestMessages(prev, [incoming]);
+        });
         if (
           incoming.sender_id !== user?.user_id &&
           typeof document !== "undefined" &&
@@ -503,13 +519,14 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
             )}
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-[13.5px] font-bold text-white">
                 {peer.display_name}
               </span>
               {peer.is_verified_publisher && (
                 <VerifiedBadge size="sm" label="" />
               )}
+              <TraderTag tag={peer.trader_tag} size="xs" />
             </div>
             <p className="truncate text-[11px] text-blue-200/85">
               {formatPresence(isOnline, lastSeenAt) || `@${peer.username}`}
@@ -709,7 +726,7 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
           {/* Composer */}
           <form
             onSubmit={handleSubmit}
-            className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
+            className="flex items-end gap-1.5 border-t border-line bg-surface p-2.5"
           >
             <input
               ref={fileInputRef}
@@ -745,10 +762,25 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               onSelect={(emoji) => setDraft((prev) => prev + emoji)}
             />
 
-            <input
-              type="text"
+            <textarea
+              rows={1}
+              enterKeyHint="send"
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                const el = e.currentTarget;
+                el.style.height = "auto";
+                el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+                el.style.overflowY = el.scrollHeight > 128 ? "auto" : "hidden";
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  e.currentTarget.style.height = "auto";
+                  e.currentTarget.style.overflowY = "hidden";
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
               placeholder={
                 stagedMedia
                   ? "Add a caption..."
@@ -756,7 +788,8 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               }
               maxLength={1000}
               autoFocus
-              className="flex-1 min-w-0 rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
+              style={{ scrollbarWidth: "none" }}
+              className="flex-1 min-w-0 max-h-32 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] leading-5 text-foreground placeholder:text-muted placeholder:truncate focus:border-brand focus:outline-none"
             />
             <button
               type="submit"

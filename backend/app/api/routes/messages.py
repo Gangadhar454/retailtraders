@@ -39,6 +39,7 @@ from app.schemas import (
 from app.services.chat_pubsub import publish_chat_event, register_ws, unregister_ws
 from app.services.group_pnl import compute_pnl_stats_by_group
 from app.services.presence import get_presence, get_presence_batch, mark_offline, mark_online
+from app.services.trader_tags import resolve_stored_trader_tag
 
 router = APIRouter(tags=["messages"])
 
@@ -54,6 +55,7 @@ def _public(user: User) -> PublicUser:
         avatar_url=user.avatar_url,
         created_at=user.created_at,
         is_verified_publisher=has_verified,
+        trader_tag=resolve_stored_trader_tag(user),
     )
 
 

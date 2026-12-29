@@ -9,6 +9,7 @@ export interface PublicUser {
   avatar_url?: string | null;
   created_at: string;
   is_verified_publisher: boolean;
+  trader_tag?: string | null;
 }
 
 export interface LinkedBroker {
@@ -272,6 +273,7 @@ export interface UserCard {
   bio: string | null;
   created_at: string;
   is_verified_publisher: boolean;
+  trader_tag?: string | null;
   total_pnl: number;
   today_pnl?: number | null;
   trade_count: number;
@@ -296,6 +298,7 @@ export interface FollowUser {
   bio: string | null;
   created_at: string;
   is_verified_publisher: boolean;
+  trader_tag?: string | null;
   total_pnl: number;
   is_following: boolean;
   is_self: boolean;

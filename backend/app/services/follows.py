@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import LinkedBroker, PnLRecord, User, UserFollow
 from app.schemas import FollowUserOut, UserCardResponse
+from app.services.trader_tags import resolve_stored_trader_tag
 
 
 async def get_follow_counts(db: AsyncSession, user_id: uuid.UUID) -> tuple[int, int]:
@@ -137,6 +138,7 @@ async def _enrich_follow_users(
                 bio=u.bio,
                 created_at=u.created_at,
                 is_verified_publisher=u.user_id in verified_publishers,
+                trader_tag=resolve_stored_trader_tag(u),
                 total_pnl=pnl_map.get(u.user_id, 0.0),
                 is_following=u.user_id in viewer_following,
                 is_self=viewer_id == u.user_id if viewer_id else False,
@@ -259,6 +261,7 @@ async def get_user_card(
         bio=user.bio,
         created_at=user.created_at,
         is_verified_publisher=is_verified_pub,
+        trader_tag=resolve_stored_trader_tag(user),
         total_pnl=round(float(pnl_stats.total_pnl), 2),
         today_pnl=round(float(latest_record.net_pnl), 2) if latest_record else None,
         trade_count=int(pnl_stats.total_trades),

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Roboto_Mono } from "next/font/google";
 
 import { AuthProvider } from "@/components/AuthProvider";
+import { FloatingChatWidget } from "@/components/FloatingChatWidget";
 import { Footer } from "@/components/Footer";
 import { FooterGate } from "@/components/FooterGate";
 import { Nav } from "@/components/Nav";
@@ -136,6 +137,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <FooterGate>
             <Footer />
           </FooterGate>
+          <FloatingChatWidget />
         </AuthProvider>
       </body>
     </html>

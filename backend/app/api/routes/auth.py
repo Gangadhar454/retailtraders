@@ -25,6 +25,7 @@ from app.core.security import (
 from app.models import LinkedBroker, PasswordResetOTP, User
 from app.services.email import send_otp_email
 from app.services.google_auth import verify_google_credential
+from app.services.trader_tags import resolve_stored_trader_tag
 from app.schemas import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -109,6 +110,7 @@ def _public_user(user: User) -> CurrentUserSchema:
         is_verified_publisher=any(b.is_active for b in user.linked_brokers),
         has_password=bool(user.password_hash),
         is_manual_blocked=bool(getattr(user, "is_manual_blocked", False)),
+        trader_tag=resolve_stored_trader_tag(user),
     )
 
 

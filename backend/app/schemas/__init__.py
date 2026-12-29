@@ -145,6 +145,7 @@ class PublicUser(ORMModel):
     avatar_url: str | None = None
     created_at: UtcDateTime
     is_verified_publisher: bool = False
+    trader_tag: str | None = None
 
 
 class LinkedBrokerOut(ORMModel):
@@ -490,6 +491,7 @@ class FollowUserOut(BaseModel):
     bio: str | None = None
     created_at: UtcDateTime
     is_verified_publisher: bool = False
+    trader_tag: str | None = None
     total_pnl: float = 0.0
     is_following: bool = False
     is_self: bool = False
@@ -510,6 +512,7 @@ class UserCardResponse(BaseModel):
     bio: str | None = None
     created_at: UtcDateTime
     is_verified_publisher: bool = False
+    trader_tag: str | None = None
     total_pnl: float = 0.0
     today_pnl: float | None = None
     trade_count: int = 0

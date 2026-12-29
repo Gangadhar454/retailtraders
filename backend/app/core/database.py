@@ -103,3 +103,13 @@ async def init_models() -> None:
                 await conn.execute(text("ALTER TABLE pnl_records ADD COLUMN is_simulated BOOLEAN DEFAULT FALSE"))
         except Exception:
             pass
+        for col_sql in (
+            "ALTER TABLE users ADD COLUMN trader_tag VARCHAR(32)",
+            "ALTER TABLE users ADD COLUMN trader_tag_updated_at DATETIME",
+            "ALTER TABLE users ADD COLUMN trader_tag_pending VARCHAR(32)",
+            "ALTER TABLE users ADD COLUMN trader_tag_session_count INTEGER DEFAULT 0",
+        ):
+            try:
+                await conn.execute(text(col_sql))
+            except Exception:
+                pass

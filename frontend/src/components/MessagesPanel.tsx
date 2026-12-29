@@ -28,6 +28,7 @@ import { GroupCreateModal } from "@/components/GroupCreateModal";
 import { GroupInfoModal } from "@/components/GroupInfoModal";
 import { GroupPublishPnlModal } from "@/components/GroupPublishPnlModal";
 import { VerifiedCumulativePnlPill } from "@/components/PnlStatsDisplay";
+import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { mediaApi, messagesApi, socialApi } from "@/lib/api";
 import { avatarInk, avatarTint, initials } from "@/lib/format";
@@ -150,7 +151,13 @@ export function MessagesPanel({
   const [mediaError, setMediaError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const composerInputRef = useRef<HTMLInputElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!draft && composerInputRef.current) {
+      composerInputRef.current.style.height = "auto";
+      composerInputRef.current.style.overflowY = "hidden";
+    }
+  }, [draft]);
   const groupAvatarInputRef = useRef<HTMLInputElement>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
   const isInitialThreadLoadRef = useRef(true);
@@ -355,11 +362,26 @@ export function MessagesPanel({
       if (data.type === "new_message" && data.message) {
         const incoming = data.message as DirectMessage;
         if (activeConvId && data.conversation_id === activeConvId) {
-          setMessages((prev) =>
-            prev.some((m) => m.message_id === incoming.message_id)
-              ? prev
-              : mergeLatestMessages(prev, [incoming]),
-          );
+          setMessages((prev) => {
+            if (prev.some((m) => m.message_id === incoming.message_id)) {
+              return prev;
+            }
+            if (incoming.sender_id === user?.user_id) {
+              const optIdx = prev.findIndex(
+                (m) =>
+                  m.client_status === "sending" &&
+                  m.sender_id === incoming.sender_id &&
+                  m.body === incoming.body &&
+                  (m.reply_to_id ?? null) === (incoming.reply_to_id ?? null),
+              );
+              if (optIdx !== -1) {
+                const next = [...prev];
+                next[optIdx] = incoming;
+                return next;
+              }
+            }
+            return mergeLatestMessages(prev, [incoming]);
+          });
           if (
             incoming.sender_id !== user?.user_id &&
             typeof document !== "undefined" &&
@@ -1173,6 +1195,9 @@ export function MessagesPanel({
                 {threadPeer?.is_verified_publisher && (
                   <VerifiedBadge size="sm" label="" />
                 )}
+                {threadType !== "group" && (
+                  <TraderTag tag={threadPeer?.trader_tag} size="xs" />
+                )}
               </div>
               <p className="truncate text-[10.5px] text-blue-200/85">
                 {threadType === "group"
@@ -1543,13 +1568,14 @@ export function MessagesPanel({
                         </span>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           <span className="truncate text-[13px] font-bold text-foreground">
                             {tr.display_name}
                           </span>
                           {tr.is_verified_publisher && (
                             <VerifiedBadge size="sm" label="" />
                           )}
+                          <TraderTag tag={tr.trader_tag} size="xs" />
                         </div>
                         <span className="block truncate font-mono text-[11px] text-muted">
                           @{tr.username} · Tap to message
@@ -1612,7 +1638,7 @@ export function MessagesPanel({
               )}
               <form
                 onSubmit={handleSend}
-                className="flex items-center gap-1.5 border-t border-line bg-surface p-2.5"
+                className="flex items-end gap-1.5 border-t border-line bg-surface p-2.5"
               >
             <input
               ref={fileInputRef}
@@ -1648,18 +1674,28 @@ export function MessagesPanel({
               onSelect={(emoji) => setDraft((prev) => prev + emoji)}
             />
 
-            <input
+            <textarea
               ref={composerInputRef}
-              type="text"
+              rows={1}
               enterKeyHint="send"
               autoComplete="off"
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
                 setMentionIndex(0);
+                const el = e.currentTarget;
+                el.style.height = "auto";
+                el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+                el.style.overflowY = el.scrollHeight > 128 ? "auto" : "hidden";
               }}
               onKeyDown={(e) => {
-                if (mentionCandidates.length === 0) return;
+                if (mentionCandidates.length === 0) {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                  return;
+                }
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
                   setMentionIndex((i) => (i + 1) % mentionCandidates.length);
@@ -1683,11 +1719,12 @@ export function MessagesPanel({
                 stagedMedia
                   ? "Add a caption..."
                   : threadType === "group"
-                    ? `Message ${threadTitle || "group"} (type @ to mention)...`
+                    ? `Message ${threadTitle || "group"}...`
                     : `Message ${threadTitle || selectedUsername}...`
               }
               maxLength={1000}
-              className="flex-1 min-w-0 rounded-xl border border-line bg-surface-alt px-3 py-2 text-[12.5px] text-foreground placeholder:text-muted focus:border-brand focus:outline-none"
+              style={{ scrollbarWidth: "none" }}
+              className="flex-1 min-w-0 max-h-32 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-line bg-surface-alt px-3 py-2 text-[12.5px] leading-5 text-foreground placeholder:text-muted placeholder:truncate focus:border-brand focus:outline-none"
             />
             <button
               type="submit"
@@ -1836,6 +1873,9 @@ export function MessagesPanel({
                           {!isGroup && c.peer?.is_verified_publisher && (
                             <VerifiedBadge size="sm" label="" />
                           )}
+                          {!isGroup && (
+                            <TraderTag tag={c.peer?.trader_tag} size="xs" />
+                          )}
                           {isGroup && (
                             <span className="shrink-0 rounded bg-surface-sunken px-1.5 py-0.5 text-[9.5px] font-semibold text-muted">
                               {c.is_announcement
@@ -1939,13 +1979,14 @@ export function MessagesPanel({
                         </span>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           <span className="truncate text-[13px] font-bold text-foreground">
                             {tr.display_name}
                           </span>
                           {tr.is_verified_publisher && (
                             <VerifiedBadge size="sm" label="" />
                           )}
+                          <TraderTag tag={tr.trader_tag} size="xs" />
                         </div>
                         <span className="block truncate font-mono text-[11px] text-muted">
                           @{tr.username} · Tap to message

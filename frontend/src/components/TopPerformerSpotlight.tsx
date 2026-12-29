@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { BrokerIcon } from "@/components/BrokerIcon";
+import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { avatarInk, avatarTint, formatINR, initials, pnlTone } from "@/lib/format";
 import type { LeaderboardEntry } from "@/lib/types";
@@ -68,7 +69,7 @@ export function TopPerformerSpotlight({
           </div>
 
           <div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Link
                 href={`/u/${entry.user.username}`}
                 className="text-[15px] font-bold text-foreground hover:text-brand transition-colors"
@@ -79,6 +80,7 @@ export function TopPerformerSpotlight({
                 <VerifiedBadge size="sm" label="" />
               )}
               <BrokerIcon brokerSource={entry.broker_source} size="sm" />
+              <TraderTag tag={entry.user.trader_tag} size="xs" />
             </div>
             <p className="mt-0.5 text-[12px] text-muted line-clamp-1 max-w-44">
               {entry.user.bio || `@${entry.user.username}`}

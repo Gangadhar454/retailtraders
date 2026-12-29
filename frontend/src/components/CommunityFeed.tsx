@@ -8,6 +8,7 @@ import { BrokerIcon } from "@/components/BrokerIcon";
 import { PostReactions } from "@/components/PostReactions";
 import { TopPerformerSpotlight } from "@/components/TopPerformerSpotlight";
 import { TradeDetailsChips } from "@/components/TradeDetailsChips";
+import { TraderTag } from "@/components/TraderTag";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { socialApi } from "@/lib/api";
 import {
@@ -155,6 +156,7 @@ function FeedPostCard({
                 <VerifiedBadge size="sm" label="" />
               )}
               <BrokerIcon brokerSource={entry.broker_source} size="sm" />
+              <TraderTag tag={entry.user.trader_tag} size="xs" />
               <span className="text-muted">
                 shared verified P&amp;L
               </span>
