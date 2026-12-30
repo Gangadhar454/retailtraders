@@ -7,6 +7,14 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+let activeConversationId = null;
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "ACTIVE_CHAT") {
+    activeConversationId = event.data.conversationId || null;
+  }
+});
+
 self.addEventListener("push", (event) => {
   let payload = {};
   try {
@@ -44,14 +52,29 @@ self.addEventListener("push", (event) => {
     (data.type === "follow" ? "social-follow" : "retailtraders-alert");
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      tag,
-      renotify: true,
-      data: { url: targetUrl },
-    }),
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        const viewingSameChat = Boolean(
+          data.conversation_id &&
+            activeConversationId &&
+            data.conversation_id === activeConversationId &&
+            clientList.some(
+              (c) => c.visibilityState === "visible" && c.focused,
+            ),
+        );
+        if (viewingSameChat) {
+          return undefined;
+        }
+        return self.registration.showNotification(title, {
+          body,
+          icon: "/icons/icon-192.png",
+          badge: "/icons/badge-96.png",
+          tag,
+          renotify: true,
+          data: { url: targetUrl },
+        });
+      }),
   );
 });
 

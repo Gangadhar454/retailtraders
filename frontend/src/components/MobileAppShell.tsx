@@ -527,11 +527,18 @@ export function MobileAppShell() {
                       c.peer?.username ||
                       c.last_sender_name ||
                       "Trader";
-                triggerWhatsAppChatNotification(
-                  senderLabel,
-                  c.last_message.slice(0, 140),
-                  c.conversation_id,
-                );
+                const alreadyReadingChat =
+                  typeof document !== "undefined" &&
+                  !document.hidden &&
+                  activeTab === "chats" &&
+                  inChatThread;
+                if (!alreadyReadingChat) {
+                  triggerWhatsAppChatNotification(
+                    senderLabel,
+                    c.last_message.slice(0, 140),
+                    c.conversation_id,
+                  );
+                }
               }
             }
           }

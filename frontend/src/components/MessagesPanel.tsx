@@ -166,6 +166,21 @@ export function MessagesPanel({
       composerInputRef.current.style.overflowY = "hidden";
     }
   }, [draft]);
+
+  // Tell service worker which conversation is actively open so it suppresses push notifications
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.controller?.postMessage({
+      type: "ACTIVE_CHAT",
+      conversationId: activeConvId || null,
+    });
+    return () => {
+      navigator.serviceWorker.controller?.postMessage({
+        type: "ACTIVE_CHAT",
+        conversationId: null,
+      });
+    };
+  }, [activeConvId]);
   const groupAvatarInputRef = useRef<HTMLInputElement>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
   const isInitialThreadLoadRef = useRef(true);
@@ -762,6 +777,9 @@ export function MessagesPanel({
       setMessages((prev) => [...prev, optimistic]);
       setDraft("");
       setReplyTo(null);
+      requestAnimationFrame(() => {
+        composerInputRef.current?.focus({ preventScroll: true });
+      });
 
       try {
         const req = {
@@ -1862,10 +1880,12 @@ export function MessagesPanel({
               }
               maxLength={1000}
               style={{ scrollbarWidth: "none" }}
-              className="flex-1 min-w-0 max-h-32 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-line bg-surface-alt px-3 py-2 text-[12.5px] leading-5 text-foreground placeholder:text-muted placeholder:truncate focus:border-brand focus:outline-none"
+              className="flex-1 min-w-0 max-h-32 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-line bg-surface-alt px-3 py-2 text-[16px] sm:text-[12.5px] leading-5 text-foreground placeholder:text-muted placeholder:truncate focus:border-brand focus:outline-none"
             />
             <button
               type="submit"
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
               disabled={sending || uploading || (!draft.trim() && !stagedMedia)}
               aria-label="Send message"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white hover:bg-brand-dark disabled:opacity-45 cursor-pointer"

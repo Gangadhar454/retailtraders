@@ -418,6 +418,10 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
       setMessages((prev) => [...prev, optimistic]);
       setDraft("");
       setReplyTo(null);
+      requestAnimationFrame(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('textarea[data-chat-composer="direct"]');
+        ta?.focus({ preventScroll: true });
+      });
 
       try {
         const sent = await messagesApi.sendTo(peer.username, {
@@ -838,10 +842,13 @@ export function DirectChatWindow({ peer, onClose }: DirectChatWindowProps) {
               maxLength={1000}
               autoFocus
               style={{ scrollbarWidth: "none" }}
-              className="flex-1 min-w-0 max-h-32 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-line bg-surface-alt px-3 py-2 text-[13px] leading-5 text-foreground placeholder:text-muted placeholder:truncate focus:border-brand focus:outline-none"
+              data-chat-composer="direct"
+              className="flex-1 min-w-0 max-h-32 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-line bg-surface-alt px-3 py-2 text-[16px] sm:text-[13px] leading-5 text-foreground placeholder:text-muted placeholder:truncate focus:border-brand focus:outline-none"
             />
             <button
               type="submit"
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
               disabled={sending || uploading || (!draft.trim() && !stagedMedia)}
               aria-label="Send message"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white transition-colors hover:bg-brand-dark disabled:opacity-45 cursor-pointer"

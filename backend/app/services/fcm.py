@@ -100,7 +100,7 @@ def _send_sync(
                             title=title,
                             body=body,
                             icon="https://retailtraders.in/icons/icon-192.png",
-                            badge="https://retailtraders.in/icons/icon-192.png",
+                            badge="https://retailtraders.in/icons/badge-96.png",
                         ),
                         fcm_options=messaging.WebpushFCMOptions(link=click_url),
                     ),
