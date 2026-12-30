@@ -371,6 +371,7 @@ export function ChatMessageBubble({
         } ${mine ? "flex-row-reverse" : "flex-row"}`}
       >
         <div
+          data-message-id={message.message_id}
           onContextMenu={(e) => {
             if (!hasActions) return;
             e.preventDefault();
@@ -418,8 +419,26 @@ export function ChatMessageBubble({
           )}
 
           {replyToMessage && (
-            <div
-              className={`mx-2.5 mt-2 rounded-lg border-l-2 px-2.5 py-1.5 text-[11px] ${
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const id = replyToMessage.message_id;
+                const esc =
+                  typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                    ? CSS.escape(id)
+                    : id.replace(/"/g, '\\"');
+                const target = document.querySelector<HTMLElement>(
+                  `[data-message-id="${esc}"]`,
+                );
+                if (!target) return;
+                target.scrollIntoView({ behavior: "smooth", block: "center" });
+                target.classList.add("ring-2", "ring-amber-400");
+                window.setTimeout(() => {
+                  target.classList.remove("ring-2", "ring-amber-400");
+                }, 1400);
+              }}
+              className={`mx-2.5 mt-2 block w-[calc(100%-1.25rem)] rounded-lg border-l-2 px-2.5 py-1.5 text-left text-[11px] transition-opacity hover:opacity-90 active:scale-[0.99] cursor-pointer ${
                 mine
                   ? "border-white/80 bg-black/15 text-white/90"
                   : "border-brand bg-surface-muted/80 text-foreground"
@@ -429,7 +448,7 @@ export function ChatMessageBubble({
                 {replyToMessage.sender_name || "Trader"}
               </p>
               <p className="truncate opacity-85">{replyPreviewText}</p>
-            </div>
+            </button>
           )}
 
           {type === "image" && message.media_url && (

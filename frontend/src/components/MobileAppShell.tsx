@@ -172,6 +172,26 @@ export function MobileAppShell() {
   const [reportsOverview, setReportsOverview] = useState<ReportsOverview | null>(null);
   const [reportsIndex, setReportsIndex] = useState<ReportsIndex | null>(null);
   const [reportsLoading, setReportsLoading] = useState(false);
+  const [viewportStyle, setViewportStyle] = useState<{ top: number; height: number } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (vv.height < window.innerHeight - 80 || vv.offsetTop > 0) {
+        setViewportStyle({ top: vv.offsetTop, height: vv.height });
+      } else {
+        setViewportStyle(null);
+      }
+    };
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+      vv.removeEventListener("scroll", syncViewport);
+    };
+  }, []);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const chatBackHandlerRef = useRef<(() => boolean) | null>(null);
   const handlingPopRef = useRef(false);
@@ -876,7 +896,14 @@ export function MobileAppShell() {
   const hideShellChrome = activeTab === "chats" && inChatThread;
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-canvas text-foreground select-none [touch-action:manipulation]">
+    <div
+      style={
+        viewportStyle
+          ? { top: `${viewportStyle.top}px`, height: `${viewportStyle.height}px`, bottom: "auto" }
+          : undefined
+      }
+      className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-canvas text-foreground select-none [touch-action:manipulation]"
+    >
       {/* App Header: Hidden inside open chat for 100% WhatsApp full-screen */}
       {!hideShellChrome && (
         <header className="shrink-0 bg-[#0B1F44] pt-[max(0.45rem,env(safe-area-inset-top))] text-white shadow-sm">
@@ -1585,7 +1612,7 @@ export function MobileAppShell() {
             </div>
           ) : isAuthenticated ? (
             <>
-              <div className="flex-1 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-hidden">
                 <MessagesPanel
                   activeChatUsername={dmTarget}
                   onSelectChat={setDmTarget}

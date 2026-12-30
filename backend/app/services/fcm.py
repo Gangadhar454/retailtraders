@@ -90,18 +90,16 @@ def _send_sync(
     for tok, platform in token_rows:
         tokens.append(tok)
         if platform == "web":
+            web_data = dict(data_payload)
+            web_data.setdefault("title", title)
+            web_data.setdefault("body", body)
+            web_data.setdefault("url", click_url)
             messages.append(
                 messaging.Message(
                     token=tok,
-                    data=data_payload,
+                    data=web_data,
                     webpush=messaging.WebpushConfig(
                         headers={"Urgency": "high", "TTL": "86400"},
-                        notification=messaging.WebpushNotification(
-                            title=title,
-                            body=body,
-                            icon="https://retailtraders.in/icons/icon-192.png",
-                            badge="https://retailtraders.in/icons/badge-96.png",
-                        ),
                         fcm_options=messaging.WebpushFCMOptions(link=click_url),
                     ),
                 )

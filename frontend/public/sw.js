@@ -12,6 +12,16 @@ let activeConversationId = null;
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "ACTIVE_CHAT") {
     activeConversationId = event.data.conversationId || null;
+    if (activeConversationId && self.registration && self.registration.getNotifications) {
+      event.waitUntil(
+        self.registration
+          .getNotifications({ tag: activeConversationId })
+          .then((list) => {
+            for (const n of list) n.close();
+          })
+          .catch(() => {}),
+      );
+    }
   }
 });
 
@@ -59,12 +69,15 @@ self.addEventListener("push", (event) => {
           data.conversation_id &&
             activeConversationId &&
             data.conversation_id === activeConversationId &&
-            clientList.some(
-              (c) => c.visibilityState === "visible" && c.focused,
-            ),
+            clientList.some((c) => c.visibilityState === "visible"),
         );
         if (viewingSameChat) {
-          return undefined;
+          return self.registration
+            .getNotifications({ tag: data.conversation_id })
+            .then((list) => {
+              for (const n of list) n.close();
+            })
+            .catch(() => {});
         }
         return self.registration.showNotification(title, {
           body,
